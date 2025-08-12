@@ -1,0 +1,18 @@
+Index: libstrophe-0.10.0/src/conn.c
+===================================================================
+--- libstrophe-0.12.2.orig/src/conn.c
++++ libstrophe-0.12.2/src/conn.c
+@@ -781,9 +781,12 @@ int xmpp_connect_client(xmpp_conn_t *con
+     }
+ #if 1//ZYXEL
+     else if(strcmp(xmppcData->ServerConnectAlgorithm, "ServerTable")==0) {
+         strophe_info(conn->ctx, "xmpp", "[%s](%d) ServerConnectAlgorithm = %s\n",__func__,__LINE__,xmppcData->ServerConnectAlgorithm);
+         host = xmppcData->serverAddress;
+-        port = altport ? altport : _conn_default_port(conn, XMPP_CLIENT);
++        //port = altport ? altport : _conn_default_port(conn, XMPP_CLIENT);
++        strophe_debug(conn->ctx, "xmpp", "ServerConnectAlgorithm is ServerTable,Port setting sucess!\n");
++        port = xmppcData->serverPort;
++        //strophe_debug(conn->ctx, "xmpp", "%d %s\n", __LINE__, __func__);
+         found = XMPP_DOMAIN_ALTDOMAIN;
+     }
+ #endif

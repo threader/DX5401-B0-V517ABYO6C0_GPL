@@ -1,0 +1,51 @@
+Index: wide-dhcpv6-20080615/addrconf.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/addrconf.c
++++ wide-dhcpv6-20080615/addrconf.c
+@@ -191,9 +191,8 @@ update_address(ia, addr, dhcpifp, ctlp,
+ 	 */
+ 	switch (sa->addr.vltime) {
+ 	case 0:
+-		if (remove_addr(sa) < 0)
+-			return (-1);
+-		break;
++		return remove_addr(sa);
++
+ 	case DHCP6_DURATION_INFINITE:
+ 		if (sa->timer)
+ 			dhcp6_remove_timer(&sa->timer);
+Index: wide-dhcpv6-20080615/common.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/common.c
++++ wide-dhcpv6-20080615/common.c
+@@ -4524,22 +4524,18 @@ dhcp6_reset_timer(ev)
+ 		ev->retrans = (random() % (SOL_MAX_DELAY));
+ 		break;
+ 	default:
+-		if (ev->state == DHCP6S_SOLICIT && ev->timeouts == 0) {
+-			/*
+-			 * The first RT MUST be selected to be strictly
+-			 * greater than IRT by choosing RAND to be strictly
+-			 * greater than 0.
+-			 * [RFC3315 17.1.2]
+-			 */
++		/*
++		 * The first RT MUST be selected to be strictly
++		 * greater than IRT by choosing RAND to be strictly
++		 * greater than 0.
++		 * [RFC3315 17.1.2]
++		 */
++		if (ev->timeouts == 0) {
+ 			r = (double)((random() % 1000) + 1) / 10000;
+ 			n = ev->init_retrans + r * ev->init_retrans;
+ 		} else {
+ 			r = (double)((random() % 2000) - 1000) / 10000;
+-
+-			if (ev->timeouts == 0) {
+-				n = ev->init_retrans + r * ev->init_retrans;
+-			} else
+-				n = 2 * ev->retrans + r * ev->retrans;
++			n = 2 * ev->retrans + r * ev->retrans;
+ 		}
+ 		if (ev->max_retrans_time && n > ev->max_retrans_time)
+ 			n = ev->max_retrans_time + r * ev->max_retrans_time;

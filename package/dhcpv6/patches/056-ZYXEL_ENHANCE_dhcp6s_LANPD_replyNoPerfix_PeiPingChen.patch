@@ -1,0 +1,230 @@
+Index: wide-dhcpv6-20080615/dhcp6s.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/dhcp6s.c
++++ wide-dhcpv6-20080615/dhcp6s.c
+@@ -2837,6 +2837,7 @@ release_binding_ia(iap, retlist, optinfo
+ 						    0),
+ 						    lvia->val_prefix6.plen);
+ #ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++						release_pd_address(&lvia->val_prefix6.addr);
+ 						releasepd_dhcp6sinfo(lvia);
+ #endif
+ 						break;
+@@ -3203,8 +3204,24 @@ make_ia(spec, conflist, retlist, client_
+ 
+ 			/* use the first IA in the configuration list */
+ 			for (v = TAILQ_FIRST(conflist); v; v = TAILQ_NEXT(v, link)) {
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++				//here is only two possibilities: IANA or IAPD
++				if (spec->type != DHCP6_LISTVAL_IANA){
++					if (!is_pd_leased(&v->val_prefix6.addr)){
++						dprintf(LOG_NOTICE, FNAME, "break, is_pd_leased result is false. There has prefix can be assign");
++						break;
++					}else{
++						/* On LAN_IAPD exclude DUID case, we always bring iapd conflist on create_dynamic_hostconf().
++						This prefix list is avaiable for all client, but there is only one prefix entry, so it may be already assign by other client.
++						If so, there we should not assign this prefix to the second client. */
++						dprintf(LOG_NOTICE, FNAME, "goto end, no available PD");
++						goto end;
++					}
++				}
++#else
+ 				if (spec->type != DHCP6_LISTVAL_IANA)
+ 					break;	/* always use the first IA for non-IANA */
++#endif
+ 				if (!is_leased(&v->val_statefuladdr6.addr))
+ 					break;
+ 			}
+@@ -3242,7 +3259,9 @@ make_ia(spec, conflist, retlist, client_
+ 		}
+ 		dhcp6_clear_list(&ialist);
+ 	}
+-
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++end:
++#endif
+ 	return (found);
+ }
+ 
+@@ -3261,8 +3280,14 @@ make_match_ia(spec, conflist, retlist)
+ 	if (!match) {
+ 		switch (spec->type) {
+ 		case DHCP6_LISTVAL_PREFIX6:
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++			/* No "partial match" for addresses */
++			if (is_pd_leased(&spec->val_prefix6.addr))
++				match = 0;
++#else
+ 			match = dhcp6_find_listval(conflist, spec->type,
+ 			    &spec->uv, MATCHLIST_PREFIXLEN);
++#endif
+ 			break;
+ 		case DHCP6_LISTVAL_STATEFULADDR6:
+ 			/* No "partial match" for addresses */
+@@ -3512,13 +3537,21 @@ add_binding(clientid, btype, iatype, iai
+ 
+ 			for (lv = TAILQ_FIRST(ia_list); lv; lv = lv_next) {
+ 				lv_next = TAILQ_NEXT(lv, link);
+-				dprintf(LOG_NOTICE, FNAME, "lv->type=%d", lv->type);
+ 				if (lv->type != DHCP6_LISTVAL_PREFIX6) {
+ 					dprintf(LOG_ERR, FNAME,
+ 						"unexpected binding value type(%d)", lv->type);
+ 					continue;
+ 				}
+-				setpd_dhcp6sinfo(lv, binding);
++				if (!lease_pd_address(&lv->val_prefix6.addr)) {
++					dprintf(LOG_NOTICE, FNAME,
++						"cannot lease address %s",
++						in6addr2str(&lv->val_prefix6.addr, 0));
++					TAILQ_REMOVE(ia_list, lv, link);
++					dhcp6_clear_listval(lv);
++				}
++				else{
++					setpd_dhcp6sinfo(lv, binding);
++				}
+ 
+ 			}
+ 			if (TAILQ_EMPTY(ia_list)) {
+@@ -3659,6 +3692,7 @@ free_binding(binding)
+ 						"unexpected binding value type(%d)", lv->type);
+ 					continue;
+ 				}
++				release_pd_address(&lv->val_prefix6.addr);
+ 				releasepd_dhcp6sinfo(lv);
+ 			}
+ 		}
+@@ -3714,10 +3748,13 @@ binding_timo(arg)
+ 				    bindingstr(binding));
+ 				if (binding->iatype == DHCP6_LISTVAL_IANA) 
+ 					release_address(&iav->val_prefix6.addr);
++				release_dhcp6sinfo(iav);
++
+ #ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++				if (binding->iatype == DHCP6_LISTVAL_IAPD)
++					release_pd_address(&iav->val_prefix6.addr);
+ 				releasepd_dhcp6sinfo(iav);
+ #endif
+-				release_dhcp6sinfo(iav);
+ 
+ 				TAILQ_REMOVE(ia_list, iav, link);
+ 				dhcp6_clear_listval(iav);
+@@ -4196,8 +4233,13 @@ setpd_dhcp6sinfo(lv, binding)
+ 			if(num==4){
+ 				//del old pd route rule
+ 				if(strcmp(ClinetId, duidstr(&binding->clientid)) != 0 && !strcmp(IPv6PDaddr, in6addr2str(&lv->val_prefix6.addr, 0))) {
++					//assign the same prefix to the different client need to delete the old record.
+ 					sscanf(ipV6LinklocalAddr, "%[^'%']%%%s", LinklocalAddr, LinklocalIfname);
+ 					dhcp6sLanPDRouteConfig("del", IPv6PDaddr, plen, LinklocalAddr, LinklocalIfname);
++				}else if(strcmp(ClinetId, duidstr(&binding->clientid)) != 0 && strcmp(IPv6PDaddr, in6addr2str(&lv->val_prefix6.addr, 0))){
++					/* Copy the others. */
++					/* Assign the different prefix to the different client, need to remember the old assignment. */
++					ZOS_FPK_M(fpTmp, "%s", line);
+ 				}
+ 			}
+ 		}
+Index: wide-dhcpv6-20080615/lease.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/lease.c
++++ wide-dhcpv6-20080615/lease.c
+@@ -79,6 +79,10 @@ struct hash_table {
+ #endif
+ 
+ static struct hash_table dhcp6_lease_table;
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++#define DHCP6_LEASE_PD_TABLE_SIZE	32
++static struct hash_table dhcp6_lease_pd_table;
++#endif
+ 
+ static unsigned int in6_addr_hash __P((void *));
+ static int in6_addr_match __P((void *, void *));
+@@ -100,6 +104,12 @@ lease_init(void)
+ 		return (-1);
+ 	}
+ 
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++	if (hash_table_init(&dhcp6_lease_pd_table, DHCP6_LEASE_PD_TABLE_SIZE,
++		in6_addr_hash, in6_addr_match) != 0) {
++		return (-1);
++	}
++#endif
+ 	return (0);
+ }
+ 
+@@ -107,6 +117,9 @@ void
+ lease_cleanup(void)
+ {
+ 	hash_table_cleanup(&dhcp6_lease_table);
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++	hash_table_cleanup(&dhcp6_lease_pd_table);
++#endif
+ }
+ 
+ void
+@@ -147,6 +160,51 @@ release_file_address()
+ 	}
+ }
+ 
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++int
++lease_pd_address(addr)
++	struct in6_addr *addr;
++{
++	if (!addr)
++		return (FALSE);
++
++	dprintf(LOG_DEBUG, FNAME, "addr=%s", in6addr2str(addr, 0));
++
++	if (hash_table_find(&dhcp6_lease_pd_table, addr)) {
++		dprintf(LOG_WARNING, FNAME, "already leased: %s",
++			in6addr2str(addr, 0));
++		return (FALSE);
++	}
++
++	if (hash_table_add(&dhcp6_lease_pd_table, addr, sizeof(*addr)) != 0) {
++		return (FALSE);
++	}
++
++	return (TRUE);
++}
++
++void
++release_pd_address(addr)
++	struct in6_addr *addr;
++{
++	if (!addr)
++		return;
++
++	dprintf(LOG_DEBUG, FNAME, "addr=%s", in6addr2str(addr, 0));
++
++	if (hash_table_remove(&dhcp6_lease_pd_table, addr) != 0) {
++		dprintf(LOG_WARNING, FNAME, "not found: %s", in6addr2str(addr, 0));
++	}
++}
++
++int
++is_pd_leased(addr)
++	struct in6_addr *addr;
++{
++	return (hash_table_find(&dhcp6_lease_pd_table, addr) != NULL);
++}
++#endif
++
+ int
+ lease_address(addr)
+ 	struct in6_addr *addr;
+Index: wide-dhcpv6-20080615/lease.h
+===================================================================
+--- wide-dhcpv6-20080615.orig/lease.h
++++ wide-dhcpv6-20080615/lease.h
+@@ -32,6 +32,11 @@
+ 
+ extern int lease_init __P((void));
+ extern void lease_cleanup __P((void));
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++extern int lease_pd_address __P((struct in6_addr *));
++extern void release_pd_address __P((struct in6_addr *));
++extern int is_pd_leased __P((struct in6_addr *));
++#endif
+ extern int lease_address __P((struct in6_addr *));
+ extern void release_address __P((struct in6_addr *));
+ extern void decline_address __P((struct in6_addr *));

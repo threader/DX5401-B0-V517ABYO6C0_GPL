@@ -1,0 +1,216 @@
+Index: ppp-2.4.3/pppd/Makefile.linux
+===================================================================
+--- ppp-2.4.3.orig/pppd/Makefile.linux
++++ ppp-2.4.3/pppd/Makefile.linux
+@@ -33,7 +33,7 @@ endif
+ # CC = gcc
+ #
+ COPTS = -O2 -pipe -Wall -g
+-LIBS =
++LIBS = -lrt
+ 
+ # Uncomment the next 2 lines to include support for Microsoft's
+ # MS-CHAP authentication protocol.  Also, edit plugins/radius/Makefile.linux.
+Index: ppp-2.4.3/pppd/main.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/main.c
++++ ppp-2.4.3/pppd/main.c
+@@ -720,7 +720,7 @@ main(argc, argv)
+ 	    info("Starting link");
+ 	}
+ 
+-	gettimeofday(&start_time, NULL);
++	get_time(&start_time);
+ 	script_unsetenv("CONNECT_TIME");
+ 	script_unsetenv("BYTES_SENT");
+ 	script_unsetenv("BYTES_RCVD");
+@@ -1435,7 +1435,7 @@ reset_link_stats(u)
+ {
+     if (!get_ppp_stats(u, &old_link_stats))
+ 	return;
+-    gettimeofday(&start_time, NULL);
++    get_time(&start_time);
+ }
+ 
+ /*
+@@ -1449,7 +1449,7 @@ update_link_stats(u)
+     char numbuf[32];
+ 
+     if (!get_ppp_stats(u, &link_stats)
+-	|| gettimeofday(&now, NULL) < 0)
++	|| get_time(&now) < 0)
+ 	return;
+     link_connect_time = now.tv_sec - start_time.tv_sec;
+     link_stats_valid = 1;
+@@ -1496,7 +1496,7 @@ timeout(func, arg, secs, usecs)
+ 	fatal("Out of memory in timeout()!");
+     newp->c_arg = arg;
+     newp->c_func = func;
+-    gettimeofday(&timenow, NULL);
++    get_time(&timenow);
+     newp->c_time.tv_sec = timenow.tv_sec + secs;
+     newp->c_time.tv_usec = timenow.tv_usec + usecs;
+     if (newp->c_time.tv_usec >= 1000000) {
+@@ -1550,7 +1550,7 @@ calltimeout()
+     while (callout != NULL) {
+ 	p = callout;
+ 
+-	if (gettimeofday(&timenow, NULL) < 0)
++	if (get_time(&timenow) < 0)
+ 	    fatal("Failed to get time of day: %m");
+ 	if (!(p->c_time.tv_sec < timenow.tv_sec
+ 	      || (p->c_time.tv_sec == timenow.tv_sec
+@@ -1575,7 +1575,7 @@ timeleft(tvp)
+     if (callout == NULL)
+ 	return NULL;
+ 
+-    gettimeofday(&timenow, NULL);
++    get_time(&timenow);
+     tvp->tv_sec = callout->c_time.tv_sec - timenow.tv_sec;
+     tvp->tv_usec = callout->c_time.tv_usec - timenow.tv_usec;
+     if (tvp->tv_usec < 0) {
+Index: ppp-2.4.3/pppd/plugins/radius/buildreq.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/plugins/radius/buildreq.c
++++ ppp-2.4.3/pppd/plugins/radius/buildreq.c
+@@ -293,7 +293,7 @@ int rc_acct_using_server(SERVER *acctser
+ 	SEND_DATA       data;
+ 	VALUE_PAIR	*adt_vp;
+ 	int		result;
+-	time_t		start_time, dtime;
++	struct timeval	start_time, dtime;
+ 	char		msg[4096];
+ 	int		i;
+ 	int		timeout = rc_conf_int("radius_timeout");
+@@ -320,11 +320,11 @@ int rc_acct_using_server(SERVER *acctser
+ 	 * Fill in Acct-Delay-Time
+ 	 */
+ 
+-	dtime = 0;
+-	if ((adt_vp = rc_avpair_add(&(data.send_pairs), PW_ACCT_DELAY_TIME, &dtime, 0, VENDOR_NONE)) == NULL)
++	dtime.tv_sec = 0;
++	if ((adt_vp = rc_avpair_add(&(data.send_pairs), PW_ACCT_DELAY_TIME, &dtime.tv_sec, 0, VENDOR_NONE)) == NULL)
+ 		return (ERROR_RC);
+ 
+-	start_time = time(NULL);
++	get_time(&start_time);
+ 	result = ERROR_RC;
+ 	for(i=0; (i<acctserver->max) && (result != OK_RC) && (result != BADRESP_RC)
+ 		; i++)
+@@ -336,8 +336,9 @@ int rc_acct_using_server(SERVER *acctser
+ 		rc_buildreq(&data, PW_ACCOUNTING_REQUEST, acctserver->name[i],
+ 			    acctserver->port[i], timeout, retries);
+ 
+-		dtime = time(NULL) - start_time;
+-		rc_avpair_assign(adt_vp, &dtime, 0);
++		get_time(&dtime);
++		dtime.tv_sec -= start_time.tv_sec;
++		rc_avpair_assign(adt_vp, &dtime.tv_sec, 0);
+ 
+ 		result = rc_send_server (&data, msg, NULL);
+ 	}
+Index: ppp-2.4.3/pppd/pppd.h
+===================================================================
+--- ppp-2.4.3.orig/pppd/pppd.h
++++ ppp-2.4.3/pppd/pppd.h
+@@ -704,6 +704,8 @@ int  cipxfaddr __P((int));
+ #endif
+ int  get_if_hwaddr __P((u_char *addr, char *name));
+ char *get_first_ethernet __P((void));
++int get_time __P((struct timeval *));
++				/* Get current time, monotonic if possible. */
+ 
+ /* Procedures exported from options.c */
+ int setipaddr __P((char *, char **, int)); /* Set local/remote ip addresses */
+Index: ppp-2.4.3/pppd/sys-linux.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/sys-linux.c
++++ ppp-2.4.3/pppd/sys-linux.c
+@@ -3070,3 +3070,38 @@ ether_to_eui64(eui64_t *p_eui64)
+     return 1;
+ }
+ #endif
++
++/********************************************************************
++ *
++ * get_time - Get current time, monotonic if possible.
++ */
++int
++get_time(struct timeval *tv)
++{
++/* Old glibc (< 2.3.4) does define CLOCK_MONOTONIC, but kernel may have it.
++ * Runtime checking makes it safe. */
++#ifndef CLOCK_MONOTONIC
++#define CLOCK_MONOTONIC 1
++#endif
++    static int monotonic = -1;
++    struct timespec ts;
++    int ret;
++
++    if (monotonic) {
++	ret = clock_gettime(CLOCK_MONOTONIC, &ts);
++	if (ret == 0) {
++	    monotonic = 1;
++	    if (tv) {
++		tv->tv_sec = ts.tv_sec;
++		tv->tv_usec = ts.tv_nsec / 1000;
++	    }
++	    return ret;
++	} else if (monotonic > 0)
++	    return ret;
++
++	monotonic = 0;
++	warn("Couldn't use monotonic clock source: %m");
++    }
++
++    return gettimeofday(tv, NULL);
++}
+\ No newline at end of file
+Index: ppp-2.4.3/pppd/sys-solaris.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/sys-solaris.c
++++ ppp-2.4.3/pppd/sys-solaris.c
+@@ -114,6 +114,7 @@
+ #include <sys/dlpi.h>
+ #include <sys/stat.h>
+ #include <sys/mkdev.h>
++#include <sys/time.h>
+ #include <net/if.h>
+ #include <net/if_arp.h>
+ #include <net/route.h>
+@@ -2776,3 +2777,12 @@ get_pty(master_fdp, slave_fdp, slave_nam
+ 
+     return 1;
+ }
++/********************************************************************
++ *
++ * get_time - Get current time, monotonic if possible.
++ */
++int
++get_time(struct timeval *tv)
++{
++    return gettimeofday(tv, NULL);
++}
+\ No newline at end of file
+Index: ppp-2.4.3/pppd/tty.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/tty.c
++++ ppp-2.4.3/pppd/tty.c
+@@ -1088,7 +1088,7 @@ charshunt(ifd, ofd, record_file)
+     pty_readable = stdin_readable = 1;
+ 
+     ilevel = olevel = 0;
+-    gettimeofday(&levelt, NULL);
++    get_time(&levelt);
+     if (max_data_rate) {
+ 	max_level = max_data_rate / 10;
+ 	if (max_level < 100)
+@@ -1137,7 +1137,7 @@ charshunt(ifd, ofd, record_file)
+ 	    int nbt;
+ 	    struct timeval now;
+ 
+-	    gettimeofday(&now, NULL);
++	    get_time(&now);
+ 	    dt = (now.tv_sec - levelt.tv_sec
+ 		  + (now.tv_usec - levelt.tv_usec) / 1e6);
+ 	    nbt = (int)(dt * max_data_rate);

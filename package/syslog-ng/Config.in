@@ -1,0 +1,30 @@
+if PACKAGE_syslog-ng
+
+comment "Build Options"
+
+choice
+	prompt "Openssl Version"
+	default SYSLOGNG_VERSION_2_0_10
+	help
+		Select OpenSSL version.
+
+	config SYSLOGNG_VERSION_2_0_10
+		depends on PACKAGE_syslog-ng
+		bool "syslog-ng 2.0.10"
+
+	config SYSLOGNG_VERSION_3_38_1
+		depends on PACKAGE_syslog-ng
+		bool "syslog-ng 3.38.1"
+endchoice
+
+config SYSLOGNG_VERSION
+	string
+	prompt "syslog-ng vesion" if PACKAGE_syslog-ng
+	default "2.0.10"       if SYSLOGNG_VERSION_2_0_10
+	default "3.38.1"       if SYSLOGNG_VERSION_3_38_1
+
+if SYSLOGNG_VERSION_3_38_1
+source "package/syslog-ng/Config-3.38.1.in"
+endif
+
+endif

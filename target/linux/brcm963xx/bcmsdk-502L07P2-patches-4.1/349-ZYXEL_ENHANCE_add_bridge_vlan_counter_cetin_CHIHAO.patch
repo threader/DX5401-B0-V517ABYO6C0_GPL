@@ -1,0 +1,47 @@
+Index: linux-4.1.52/net/bridge/Makefile
+===================================================================
+--- linux-4.1.52.orig/net/bridge/Makefile
++++ linux-4.1.52/net/bridge/Makefile
+@@ -16,6 +16,7 @@ EXTRA_CFLAGS    += -I$(BRCMDRIVERS_DIR)/
+ endif
+ EXTRA_CFLAGS += -I$(INC_BRCMDRIVER_PUB_PATH)/$(BRCM_BOARD)
+ EXTRA_CFLAGS += -I$(INC_BRCMDRIVER_PRIV_PATH)/$(BRCM_BOARD)
++EXTRA_CFLAGS += -I$(SHARED_DIR)/opensource/include/$(BRCM_BOARD)
+ endif #BCM_KF
+ 
+ obj-$(CONFIG_BRIDGE) += bridge.o
+Index: linux-4.1.52/net/bridge/br_fdb.c
+===================================================================
+--- linux-4.1.52.orig/net/bridge/br_fdb.c
++++ linux-4.1.52/net/bridge/br_fdb.c
+@@ -49,6 +49,7 @@ int (*fdb_check_expired_dhd_hook)(unsign
+                                  struct net_device * net_device) = NULL;
+ #endif
+ 
++#include <bcmnetlink.h>
+ 
+ static struct kmem_cache *br_fdb_cache __read_mostly;
+ static struct net_bridge_fdb_entry *fdb_find(struct hlist_head *head,
+@@ -872,6 +873,9 @@ void br_fdb_update(struct net_bridge *br
+ 	struct net_bridge_fdb_entry *fdb;
+ 	bool fdb_modified = false;
+ 
++#if defined(CONFIG_BCM_KF_VLAN_AGGREGATION) && defined(CONFIG_BCM_VLAN_AGGREGATION)
++	char str_vid[8];
++#endif /* CONFIG_BCM_KF_VLAN_AGGREGATION && CONFIG_BCM_VLAN_AGGREGATION */
+ 	/* some users want to always flood. */
+ 	if (hold_time(br) == 0)
+ 		return;
+@@ -880,6 +884,12 @@ void br_fdb_update(struct net_bridge *br
+ 	if (!(source->state == BR_STATE_LEARNING ||
+ 	      source->state == BR_STATE_FORWARDING))
+ 		return;
++#if defined(CONFIG_BCM_KF_VLAN_AGGREGATION) && defined(CONFIG_BCM_VLAN_AGGREGATION)
++	if ((vid > 0) && (strstr(source->dev->name,"eth") != NULL)){
++		sprintf(str_vid, "%d", vid);
++		kerSysSendtoMonitorTask(MSG_NETLINK_BRCM_LINK_BRIDGE_VLAN_STATS, str_vid, sizeof(str_vid));
++	}
++#endif /* CONFIG_BCM_KF_VLAN_AGGREGATION && CONFIG_BCM_VLAN_AGGREGATION */
+ 
+ 	fdb = fdb_find_rcu(head, addr, vid);
+ 	if (likely(fdb)) {

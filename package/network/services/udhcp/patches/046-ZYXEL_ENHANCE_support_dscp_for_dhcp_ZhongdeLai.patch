@@ -1,0 +1,128 @@
+Index: udhcp-0.9.8/clientpacket.c
+===================================================================
+--- udhcp-0.9.8.orig/clientpacket.c	2023-05-18 10:07:57.350355110 +0800
++++ udhcp-0.9.8/clientpacket.c	2023-05-18 10:08:50.435892257 +0800
+@@ -47,6 +47,13 @@
+ #include "dhcpc.h"
+ #include "debug.h"
+ 
++
++#include "zcfg_common.h"
++#include "zcfg_rdm_obj.h"
++#include "zcfg_rdm_oid.h"
++#include "zcfg_fe_rdm_struct.h"
++
++
+ extern int last_option_index;
+ 
+ /* Create a random xid */
+@@ -111,6 +118,35 @@
+ 
+ }
+ 
++int get_default_DSCP(void)
++{
++
++	objIndex_t objIid;
++	objIndex_t ipIfaceIid;
++	rdm_FeatureFlag_t *featureFlag = NULL;
++	rdm_IpIface_t *ipIface = NULL;
++	int dscp = 0;
++
++	
++	IID_INIT(objIid);
++	if(zcfgFeObjStructGetWithoutUpdate(RDM_OID_FEATURE_FLAG, &objIid, (void **)&featureFlag) == ZCFG_SUCCESS) {
++		if(featureFlag->IPInterfaceDefaultDSCP == 1){
++			IID_INIT(ipIfaceIid);
++			while(zcfgFeObjStructGetNextWithoutUpdate(RDM_OID_IP_IFACE, &ipIfaceIid, (void **)&ipIface) == ZCFG_SUCCESS) {
++				if(!strncmp(ipIface->X_ZYXEL_IfName, client_config.interface, strlen(client_config.interface)) && ipIface->X_ZYXEL_DSCPMark >= 0) {
++					dscp = ipIface->X_ZYXEL_DSCPMark;
++					zcfgFeObjStructFree(ipIface);
++					break;
++				}
++				zcfgFeObjStructFree(ipIface);
++			}
++		}
++		zcfgFeObjStructFree(featureFlag);
++	}
++
++	return dscp;
++
++}
+ 
+ /* Broadcast a DHCP discover packet to the network, with an optionally requested IP */
+ int send_discover(unsigned long xid, unsigned long requested)
+@@ -131,7 +167,7 @@
+ 	   TTDHCPLOG(LOG_DEBUG, "DHCP_Client: DHCPDISCOVERY src mac=%02x:%02x:%02x:%02x:%02x:%02x dst mac=ff:ff:ff:ff:ff:ff src ip=0.0.0.0 dst ip=255.255.255.255",client_config.arp[0], client_config.arp[1], client_config.arp[2],client_config.arp[3], client_config.arp[4], client_config.arp[5]);
+ 	#endif
+ 	return raw_packet(&packet, INADDR_ANY, CLIENT_PORT, INADDR_BROADCAST, 
+-				SERVER_PORT, MAC_BCAST_ADDR, client_config.ifindex);
++				SERVER_PORT, MAC_BCAST_ADDR, client_config.ifindex, get_default_DSCP());
+ }
+ 
+ 
+@@ -151,7 +187,7 @@
+ 	addr.s_addr = requested;
+ 	LOG(LOG_DEBUG, "Sending select for %s...", inet_ntoa(addr));
+ 	return raw_packet(&packet, INADDR_ANY, CLIENT_PORT, INADDR_BROADCAST, 
+-				SERVER_PORT, MAC_BCAST_ADDR, client_config.ifindex);
++				SERVER_PORT, MAC_BCAST_ADDR, client_config.ifindex, get_default_DSCP());
+ }
+ 
+ 
+@@ -170,7 +206,7 @@
+ 	if (server) 
+ 		ret = kernel_packet(&packet, ciaddr, CLIENT_PORT, server, SERVER_PORT, inf);
+ 	else ret = raw_packet(&packet, INADDR_ANY, CLIENT_PORT, INADDR_BROADCAST,
+-				SERVER_PORT, MAC_BCAST_ADDR, client_config.ifindex);
++				SERVER_PORT, MAC_BCAST_ADDR, client_config.ifindex, get_default_DSCP());
+ 	return ret;
+ }	
+ 
+Index: udhcp-0.9.8/packet.c
+===================================================================
+--- udhcp-0.9.8.orig/packet.c	2023-05-18 10:07:57.014355102 +0800
++++ udhcp-0.9.8/packet.c	2023-05-18 10:09:01.364657214 +0800
+@@ -116,7 +116,7 @@
+ 
+ /* Constuct a ip/udp header for a packet, and specify the source and dest hardware address */
+ int raw_packet(struct dhcpMessage *payload, u_int32_t source_ip, int source_port,
+-		   u_int32_t dest_ip, int dest_port, unsigned char *dest_arp, int ifindex)
++		   u_int32_t dest_ip, int dest_port, unsigned char *dest_arp, int ifindex, int dscp)
+ {
+ 	int fd;
+ 	int result;
+@@ -152,6 +152,7 @@
+ 	memcpy(&(packet.data), payload, sizeof(struct dhcpMessage));
+ 	packet.udp.check = checksum(&packet, sizeof(struct udp_dhcp_packet));
+ 	
++	packet.ip.tos = dscp << 2;    /*6-bit differentiated services code point (DSCP)*/
+ 	packet.ip.tot_len = htons(sizeof(struct udp_dhcp_packet));
+ 	packet.ip.ihl = sizeof(packet.ip) >> 2;
+ 	packet.ip.version = IPVERSION;
+Index: udhcp-0.9.8/packet.h
+===================================================================
+--- udhcp-0.9.8.orig/packet.h	2023-05-18 10:07:57.014355102 +0800
++++ udhcp-0.9.8/packet.h	2023-05-18 10:09:12.355616343 +0800
+@@ -33,7 +33,7 @@
+ int get_packet(struct dhcpMessage *packet, int fd);
+ u_int16_t checksum(void *addr, int count);
+ int raw_packet(struct dhcpMessage *payload, u_int32_t source_ip, int source_port,
+-		   u_int32_t dest_ip, int dest_port, unsigned char *dest_arp, int ifindex);
++		   u_int32_t dest_ip, int dest_port, unsigned char *dest_arp, int ifindex, int dscp);
+ int kernel_packet(struct dhcpMessage *payload, u_int32_t source_ip, int source_port,
+ 		   u_int32_t dest_ip, int dest_port, char *inf);
+ 
+Index: udhcp-0.9.8/serverpacket.c
+===================================================================
+--- udhcp-0.9.8.orig/serverpacket.c	2023-05-18 10:07:57.014355102 +0800
++++ udhcp-0.9.8/serverpacket.c	2023-05-18 10:09:18.493467437 +0800
+@@ -65,7 +65,7 @@
+ 		chaddr = payload->chaddr;
+ 	}
+ 	return raw_packet(payload, server_config.server, SERVER_PORT, 
+-			ciaddr, CLIENT_PORT, chaddr, server_config.ifindex);
++			ciaddr, CLIENT_PORT, chaddr, server_config.ifindex, 0);
+ }
+ 
+ 

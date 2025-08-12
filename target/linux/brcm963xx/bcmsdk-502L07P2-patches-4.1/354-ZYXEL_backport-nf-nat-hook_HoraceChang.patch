@@ -1,0 +1,214 @@
+Backport of 2c205dd3981f79cef097207ba9c61c2260812f39 to Linux 4.1.52
+No changes except filenames, line numbers and context lines.
+
+Index: linux-4.1.52/include/linux/netfilter.h
+===================================================================
+--- linux-4.1.52.orig/include/linux/netfilter.h
++++ linux-4.1.52/include/linux/netfilter.h
+@@ -311,18 +311,42 @@ int nf_register_afinfo(const struct nf_a
+ void nf_unregister_afinfo(const struct nf_afinfo *afinfo);
+ 
+ #include <net/flow.h>
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++struct nf_conn;
++enum nf_nat_manip_type;
++struct nlattr;
++
++struct nf_nat_hook {
++	int (*parse_nat_setup)(struct nf_conn *ct, enum nf_nat_manip_type manip,
++			       const struct nlattr *attr);
++	void (*decode_session)(struct sk_buff *skb, struct flowi *fl);
++};
++
++extern struct nf_nat_hook __rcu *nf_nat_hook;
++#else
+ extern void (*nf_nat_decode_session_hook)(struct sk_buff *, struct flowi *);
++#endif
+ 
+ static inline void
+ nf_nat_decode_session(struct sk_buff *skb, struct flowi *fl, u_int8_t family)
+ {
+ #ifdef CONFIG_NF_NAT_NEEDED
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	struct nf_nat_hook *nat_hook;
++#else
+ 	void (*decodefn)(struct sk_buff *, struct flowi *);
++#endif
+ 
+ 	rcu_read_lock();
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	nat_hook = rcu_dereference(nf_nat_hook);
++	if (nat_hook->decode_session)
++		nat_hook->decode_session(skb, fl);
++#else
+ 	decodefn = rcu_dereference(nf_nat_decode_session_hook);
+ 	if (decodefn)
+ 		decodefn(skb, fl);
++#endif
+ 	rcu_read_unlock();
+ #endif
+ }
+Index: linux-4.1.52/include/net/netfilter/nf_nat_core.h
+===================================================================
+--- linux-4.1.52.orig/include/net/netfilter/nf_nat_core.h
++++ linux-4.1.52/include/net/netfilter/nf_nat_core.h
+@@ -21,6 +21,7 @@ static inline int nf_nat_initialized(str
+ 		return ct->status & IPS_DST_NAT_DONE;
+ }
+ 
++#ifndef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
+ struct nlattr;
+ 
+ extern int
+@@ -28,4 +29,5 @@ extern int
+ 				  enum nf_nat_manip_type manip,
+ 				  const struct nlattr *attr);
+ 
++#endif
+ #endif /* _NF_NAT_CORE_H */
+Index: linux-4.1.52/net/netfilter/core.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/core.c
++++ linux-4.1.52/net/netfilter/core.c
+@@ -236,6 +236,11 @@ void (*ip_ct_attach)(struct sk_buff *, c
+ 		__rcu __read_mostly;
+ EXPORT_SYMBOL(ip_ct_attach);
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++struct nf_nat_hook __rcu *nf_nat_hook __read_mostly;
++EXPORT_SYMBOL_GPL(nf_nat_hook);
++#endif
++
+ void nf_ct_attach(struct sk_buff *new, const struct sk_buff *skb)
+ {
+ 	void (*attach)(struct sk_buff *, const struct sk_buff *);
+@@ -288,10 +293,12 @@ EXPORT_SYMBOL_GPL(nfq_ct_nat_hook);
+ 
+ #endif /* CONFIG_NF_CONNTRACK */
+ 
++#ifndef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
+ #ifdef CONFIG_NF_NAT_NEEDED
+ void (*nf_nat_decode_session_hook)(struct sk_buff *, struct flowi *);
+ EXPORT_SYMBOL(nf_nat_decode_session_hook);
+ #endif
++#endif
+ 
+ static int __net_init netfilter_net_init(struct net *net)
+ {
+Index: linux-4.1.52/net/netfilter/nf_conntrack_core.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/nf_conntrack_core.c
++++ linux-4.1.52/net/netfilter/nf_conntrack_core.c
+@@ -90,10 +90,12 @@ void Zy_UDP_deinit_proc(void);
+ 
+ #define NF_CONNTRACK_VERSION	"0.5.0"
+ 
++#ifndef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
+ int (*nfnetlink_parse_nat_setup_hook)(struct nf_conn *ct,
+ 				      enum nf_nat_manip_type manip,
+ 				      const struct nlattr *attr) __read_mostly;
+ EXPORT_SYMBOL_GPL(nfnetlink_parse_nat_setup_hook);
++#endif
+ 
+ __cacheline_aligned_in_smp spinlock_t nf_conntrack_locks[CONNTRACK_LOCKS];
+ EXPORT_SYMBOL_GPL(nf_conntrack_locks);
+Index: linux-4.1.52/net/netfilter/nf_conntrack_netlink.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/nf_conntrack_netlink.c
++++ linux-4.1.52/net/netfilter/nf_conntrack_netlink.c
+@@ -1485,11 +1485,19 @@ ctnetlink_parse_nat_setup(struct nf_conn
+ 			  enum nf_nat_manip_type manip,
+ 			  const struct nlattr *attr)
+ {
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	struct nf_nat_hook *nat_hook;
++	int err;
++
++	nat_hook = rcu_dereference(nf_nat_hook);
++	if (!nat_hook) {
++#else
+ 	typeof(nfnetlink_parse_nat_setup_hook) parse_nat_setup;
+ 	int err;
+ 
+ 	parse_nat_setup = rcu_dereference(nfnetlink_parse_nat_setup_hook);
+ 	if (!parse_nat_setup) {
++#endif
+ #ifdef CONFIG_MODULES
+ 		rcu_read_unlock();
+ 		nfnl_unlock(NFNL_SUBSYS_CTNETLINK);
+@@ -1500,13 +1508,21 @@ ctnetlink_parse_nat_setup(struct nf_conn
+ 		}
+ 		nfnl_lock(NFNL_SUBSYS_CTNETLINK);
+ 		rcu_read_lock();
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++		if (nat_hook->parse_nat_setup)
++#else
+ 		if (nfnetlink_parse_nat_setup_hook)
++#endif
+ 			return -EAGAIN;
+ #endif
+ 		return -EOPNOTSUPP;
+ 	}
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	err = nat_hook->parse_nat_setup(ct, manip, attr);
++#else
+ 	err = parse_nat_setup(ct, manip, attr);
++#endif
+ 	if (err == -EAGAIN) {
+ #ifdef CONFIG_MODULES
+ 		rcu_read_unlock();
+Index: linux-4.1.52/net/netfilter/nf_nat_core.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/nf_nat_core.c
++++ linux-4.1.52/net/netfilter/nf_nat_core.c
+@@ -862,6 +862,15 @@ static struct nf_ct_helper_expectfn foll
+ 	.expectfn	= nf_nat_follow_master,
+ };
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++struct nf_nat_hook nat_hook = {
++	.parse_nat_setup	= nfnetlink_parse_nat_setup,
++#ifdef CONFIG_XFRM
++	.decode_session		= __nf_nat_decode_session,
++#endif
++};
++#endif
++
+ static int __init nf_nat_init(void)
+ {
+ 	int ret;
+@@ -881,6 +890,10 @@ static int __init nf_nat_init(void)
+ 	/* Initialize fake conntrack so that NAT will skip it */
+ 	nf_ct_untracked_status_or(IPS_NAT_DONE_MASK);
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	WARN_ON(nf_nat_hook != NULL);
++	RCU_INIT_POINTER(nf_nat_hook, &nat_hook);
++#else
+ 	BUG_ON(nfnetlink_parse_nat_setup_hook != NULL);
+ 	RCU_INIT_POINTER(nfnetlink_parse_nat_setup_hook,
+ 			   nfnetlink_parse_nat_setup);
+@@ -888,6 +901,7 @@ static int __init nf_nat_init(void)
+ 	BUG_ON(nf_nat_decode_session_hook != NULL);
+ 	RCU_INIT_POINTER(nf_nat_decode_session_hook, __nf_nat_decode_session);
+ #endif
++#endif
+ 	return 0;
+ 
+  cleanup_extend:
+@@ -902,10 +916,14 @@ static void __exit nf_nat_cleanup(void)
+ 	unregister_pernet_subsys(&nf_nat_net_ops);
+ 	nf_ct_extend_unregister(&nat_extend);
+ 	nf_ct_helper_expectfn_unregister(&follow_master_nat);
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	RCU_INIT_POINTER(nf_nat_hook, NULL);
++#else
+ 	RCU_INIT_POINTER(nfnetlink_parse_nat_setup_hook, NULL);
+ #ifdef CONFIG_XFRM
+ 	RCU_INIT_POINTER(nf_nat_decode_session_hook, NULL);
+ #endif
++#endif
+ 	synchronize_rcu();
+ 
+ 	for (i = 0; i < NFPROTO_NUMPROTO; i++)

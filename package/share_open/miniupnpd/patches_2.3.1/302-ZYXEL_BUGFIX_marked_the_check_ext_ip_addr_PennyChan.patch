@@ -1,0 +1,40 @@
+Index: miniupnpd-2.3.1/getifaddr.c
+===================================================================
+--- miniupnpd-2.3.1.orig/getifaddr.c
++++ miniupnpd-2.3.1/getifaddr.c
+@@ -307,10 +307,14 @@ addr_is_reserved(struct in_addr * addr)
+ 	uint32_t address = ntohl(addr->s_addr);
+ 	size_t i;
+ 
++/* To avoid the router maybe behind another NAT router, this check will let miniupnpd won't act normally.
++ * Mask this check just for test. 
++*/
++#if 0
+ 	for (i = 0; i < sizeof(reserved)/sizeof(reserved[0]); ++i) {
+ 		if ((address >> reserved[i].rmask) == (reserved[i].address >> reserved[i].rmask))
+ 			return 1;
+ 	}
+-
++#endif
+ 	return 0;
+ }
+Index: miniupnpd-2.3.1/miniupnpd.c
+===================================================================
+--- miniupnpd-2.3.1.orig/miniupnpd.c
++++ miniupnpd-2.3.1/miniupnpd.c
+@@ -958,6 +958,7 @@ parselanaddr(struct lan_addr_s * lan_add
+ 		if(!inet_aton(lan_addr->str, &lan_addr->addr))
+ 			goto parselan_error;
+ 	}
++#if 0   /* Just for test, because the router maybe behine the another NAT router, this check will stop minipupnpd. */	
+ 	if(!addr_is_reserved(&lan_addr->addr)) {
+ 		INIT_PRINT_ERR("Error: LAN address contains public IP address : %s\n", lan_addr->str);
+ 		INIT_PRINT_ERR("Public IP address can be configured via ext_ip= option\n");
+@@ -965,6 +966,7 @@ parselanaddr(struct lan_addr_s * lan_add
+ 		INIT_PRINT_ERR("Listening on public IP address is a security issue\n");
+ 		return -1;
+ 	}
++#endif
+ 	if(*p == '/')
+ 	{
+ 		const char * q = ++p;

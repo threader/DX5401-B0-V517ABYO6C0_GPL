@@ -1,0 +1,28 @@
+Index: udhcp-0.9.8/dhcpc.c
+===================================================================
+--- udhcp-0.9.8.orig/dhcpc.c
++++ udhcp-0.9.8/dhcpc.c
+@@ -447,6 +447,11 @@ static void background(void)
+ /*!
+  *	for RFC2131 exponential backoff algorithm,
+  *  caculate the vaule of exponential
++ *  the first retransmission SHOULD be 4
++ *  seconds randomized by the value of a uniform random number chosen
++ *  from the range -1 to +1.
++ *  The retransmission delay SHOULD be doubled with
++ *  subsequent retransmissions up to a maximum of 64 seconds.
+  *
+  * @param[in]       retrytimes		message retransmission times
+  *
+@@ -455,7 +460,11 @@ static void background(void)
+ static int resultExponentialBackoff(int retrytimes)
+ {
+ 	int valueExponential = 0;
++	int maxRetransmissionTime = 64;
++	retrytimes += 2;
+ 	valueExponential = pow(2,retrytimes );
++	if(valueExponential > maxRetransmissionTime && retrytimes < 10)
++		return maxRetransmissionTime;
+ 	return valueExponential;
+ }
+ 

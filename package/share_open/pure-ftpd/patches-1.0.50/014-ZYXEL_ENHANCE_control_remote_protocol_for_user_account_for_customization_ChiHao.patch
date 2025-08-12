@@ -1,0 +1,44 @@
+diff --git a/src/ftpd.c b/src/ftpd.c
+index 74b703b..c8102e6 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -1959,14 +1959,16 @@ void dopass(char *password)
+ 			retry_times = accountObj->AccountRetryTime;
+ 			lock_period = accountObj->AccountLockTime;
+ 			cur_user_idx[GROUP_IID] = logAccountObjIid.idx[GROUP_IID] ;
++			cur_user_idx[ACCOUNT_IID] = logAccountObjIid.idx[ACCOUNT_IID] ;
+ #ifdef ZYXEL_REMOTE_ACCESS_PRIVILEGE
+ 			if (accountObj->RemoteAccessPrivilege){
+ 				strcpy(userPriviege, accountObj->RemoteAccessPrivilege);
+ 				logfile(LOG_WARNING, "Account privilege:  %s Priviege = %s !!!!", account, userPriviege);
+ 			}
+ #endif			
+-			cur_user_idx[ACCOUNT_IID] = logAccountObjIid.idx[ACCOUNT_IID] ;
++#ifndef ZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE
+ 			free(accountObj);
++#endif			
+ 			break;
+ 		}
+ 		free(accountObj);
+@@ -1981,13 +1983,20 @@ void dopass(char *password)
+ 		logGpObjIid.idx[GROUP_IID] = logAccountObjIid.idx[GROUP_IID];
+ 		logGpObjIid.idx[ACCOUNT_IID] = 0;
+ 		if (zcfgFeObjStructGet(RDM_OID_ZY_LOG_CFG_GP, &logGpObjIid, (void **) &logGpObj) == ZCFG_SUCCESS) {
+-			if (strstr(logGpObj->GP_Privilege,"ftp")== NULL){
++			if (strstr(logGpObj->GP_Privilege,"ftp")== NULL
++#ifdef ZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE				
++			|| strstr(accountObj->Privilege,"ftp")== NULL
++#endif				
++			){
+ 				snprintf(logStr, sizeof(logStr), "Account:'%s' FTP permission denied.", account);
+ 				puts(logStr);
+ 				logfile(LOG_WARNING, "Account:'%s' FTP permission denied.", account);
+ 				free(logGpObj);
+ 				return;
+ 			}
++#ifdef ZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE
++			free(accountObj);
++#endif
+ 			free(logGpObj);
+ 		}
+ 	}

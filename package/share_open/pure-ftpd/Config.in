@@ -1,0 +1,4 @@
+config pureftpd_releaseno
+	string
+	prompt "specify pure-ftpd release no" if PACKAGE_pure-ftpd
+	default "1.0.30"

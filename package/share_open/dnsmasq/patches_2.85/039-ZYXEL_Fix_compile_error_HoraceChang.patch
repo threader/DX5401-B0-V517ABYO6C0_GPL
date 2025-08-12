@@ -1,0 +1,38 @@
+Index: dnsmasq-2.85/src/rfc2131.c
+===================================================================
+--- dnsmasq-2.85.orig/src/rfc2131.c
++++ dnsmasq-2.85/src/rfc2131.c
+@@ -2644,13 +2644,30 @@ find_ifname(unsigned char *subnet_mac, i
+   char line[128] = { 0 };
+ 
+   int sub_mac_idx = 0;
+-  char mac_value[32] = { 0 };
++  char mac_value[32];
++  char tmp[3];
++  char *cp=mac_value;
++  int idx = 0;
+ 
+   for (sub_mac_idx = 0; sub_mac_idx < len; sub_mac_idx++) {
++    snprintf(tmp,sizeof(tmp),"%02x",subnet_mac[sub_mac_idx]);
+     if (0 == sub_mac_idx) {
+-      sprintf(mac_value, "%02x", subnet_mac[sub_mac_idx]);
++      /* no check length because we know the length is more than 3 */
++      mac_value[idx++] = tmp[0];
++      mac_value[idx++] = tmp[1];
+     } else {
+-      sprintf(mac_value, "%s:%02x", mac_value, subnet_mac[sub_mac_idx]);
++      /* we reserved more than 4 bytes one is null terminate and 3 for data.
++         Thus it will not have buffer overflow. If it will buffer overflow then
++         please check the original designed. :)*/
++      if (idx < ( sizeof(mac_value)-1-3) ) { //-3 for :%02X
++        mac_value[idx++] = ':';
++        mac_value[idx++] = tmp[0];
++        mac_value[idx++] = tmp[1];
++      }
++    }
++    /* fill the null terminate */
++    if (idx <=sizeof(mac_value)-1 ) {
++      mac_value[idx] = '\0';
+     }
+   }
+ 

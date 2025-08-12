@@ -1,0 +1,117 @@
+Index: linux-4.1.52/drivers/mtd/nand/brcmnand/brcmnand.c
+===================================================================
+--- linux-4.1.52.orig/drivers/mtd/nand/brcmnand/brcmnand.c
++++ linux-4.1.52/drivers/mtd/nand/brcmnand/brcmnand.c
+@@ -2378,7 +2378,8 @@ static int brcmnand_write(struct mtd_inf
+ 				(unsigned long long)addr);
+ #endif
+ 			ret = -EIO;
+-			goto out;
++            if (!(chip->options & NAND_VERIFY_PAGE_WRITE_ERROR))
++                goto out;
+ 		}
+ 	}
+ out:
+Index: linux-4.1.52/drivers/mtd/nand/nand_base.c
+===================================================================
+--- linux-4.1.52.orig/drivers/mtd/nand/nand_base.c
++++ linux-4.1.52/drivers/mtd/nand/nand_base.c
+@@ -2367,6 +2367,45 @@ static int nand_write_page_syndrome(stru
+ }
+ 
+ /**
++ * [Zyxel workaround for MX30LF4G28AD]
++ * nand_verify_page_write_error - [INTERN] read page back to verify while page write error occurs
++ */
++static int nand_verify_page_write_error(struct mtd_info *mtd, struct nand_chip *chip,
++        uint32_t offset, int data_len, const uint8_t *buf,
++        int oob_required, int page, int cached, int raw)
++{
++    int status = 0;
++    uint8_t *vfy_buf = NULL;
++
++    vfy_buf = kzalloc(data_len, GFP_KERNEL);
++    if(!vfy_buf) {
++        printk(KERN_ERR "%s: allocate memory failed for verify page write error", __func__);
++        return NAND_STATUS_FAIL;
++    }
++
++    /* Send command to read back the data */
++    chip->cmdfunc(mtd, NAND_CMD_READ0, 0, page);
++    if (unlikely(raw))
++        chip->ecc.read_page_raw(mtd, chip, vfy_buf, oob_required, page);
++    else
++        chip->ecc.read_page(mtd, chip, vfy_buf, oob_required, page);
++
++    if ((status = memcmp(buf, vfy_buf, data_len)) != 0) {
++        printk(KERN_ERR "%s: verify failed.\n", __func__);
++        printk(KERN_ERR "%s: write buf[%d] : \n", __func__, data_len);
++        print_hex_dump(KERN_ALERT, "", DUMP_PREFIX_OFFSET, 32, 1, buf , data_len, 1);
++        printk(KERN_ERR "%s: read buf[%d] : \n", __func__, data_len);
++        print_hex_dump(KERN_ALERT, "", DUMP_PREFIX_OFFSET, 32, 1, vfy_buf , data_len, 1);
++    }
++    else
++        printk(KERN_ERR "%s: verify successful.\n", __func__);
++
++    kfree(vfy_buf);
++
++    return (status == 0) ? 0 : NAND_STATUS_FAIL;
++}
++
++/**
+  * nand_write_page - [REPLACEABLE] write one page
+  * @mtd: MTD device structure
+  * @chip: NAND chip descriptor
+@@ -2401,8 +2440,11 @@ static int nand_write_page(struct mtd_in
+ 	else
+ 		status = chip->ecc.write_page(mtd, chip, buf, oob_required);
+ 
+-	if (status < 0)
+-		return status;
++    if (status < 0) {
++        printk(KERN_ERR "%s: write page failed, ret=%d\n", __func__, status);
++        if (!(chip->options & NAND_VERIFY_PAGE_WRITE_ERROR))
++            return status;
++    }
+ 
+ 	/*
+ 	 * Cached progamming disabled for now. Not sure if it's worth the
+@@ -2422,6 +2464,11 @@ static int nand_write_page(struct mtd_in
+ 			status = chip->errstat(mtd, chip, FL_WRITING, status,
+ 					       page);
+ 
++        if ((status & NAND_STATUS_FAIL) && (chip->options & NAND_VERIFY_PAGE_WRITE_ERROR)) {
++            printk(KERN_ERR "%s: program page failed, ret=%d\n", __func__, status);
++            status = nand_verify_page_write_error(mtd, chip, offset, data_len, buf, oob_required, page, cached, raw);
++        }
++
+ 		if (status & NAND_STATUS_FAIL)
+ 			return -EIO;
+ 	} else {
+Index: linux-4.1.52/drivers/mtd/nand/nand_ids.c
+===================================================================
+--- linux-4.1.52.orig/drivers/mtd/nand/nand_ids.c
++++ linux-4.1.52/drivers/mtd/nand/nand_ids.c
+@@ -65,7 +65,7 @@ struct nand_flash_dev nand_flash_ids[] =
+ 		  SZ_2K, SZ_512, SZ_128K, 0, 2, 64, NAND_ECC_INFO(1, SZ_512), 0, 0x00420000, 0x00000005 },
+ 	{"MX30LF4G28AD 3.3V 8-bit",
+ 		{ .id = {0xc2, 0xdc, 0x90, 0xa2, 0x57, 0x03} },
+-		  SZ_4K, SZ_512, SZ_256K, (NAND_DISABLE_PREFETCH|NAND_RESET_CHIP_IN_EACH_READ), 6, 256, NAND_ECC_INFO(8, SZ_512), 0, 0x00300000, 0x00000a05 },
++		  SZ_4K, SZ_512, SZ_256K, (NAND_DISABLE_PREFETCH|NAND_RESET_CHIP_IN_EACH_READ|NAND_VERIFY_PAGE_WRITE_ERROR), 6, 256, NAND_ECC_INFO(8, SZ_512), 0, 0x00300000, 0x00000a05 },
+ #endif
+ 	LEGACY_ID_NAND("NAND 4MiB 5V 8-bit",   0x6B, 4, SZ_8K, SP_OPTIONS),
+ 	LEGACY_ID_NAND("NAND 4MiB 3,3V 8-bit", 0xE3, 4, SZ_8K, SP_OPTIONS),
+Index: linux-4.1.52/include/linux/mtd/nand.h
+===================================================================
+--- linux-4.1.52.orig/include/linux/mtd/nand.h
++++ linux-4.1.52/include/linux/mtd/nand.h
+@@ -196,6 +196,9 @@ typedef enum {
+ /* Disable BRCMNAND controller prefetch function */
+ #define NAND_DISABLE_PREFETCH	0x01000000
+ 
++/* Zyxel workaround, read page back to verify while page write error occurs */
++#define NAND_VERIFY_PAGE_WRITE_ERROR 0x02000000
++
+ /* For Hynix MLC flashes, the BI are written to last and (last-2) pages. */
+ #define NAND_SCAN_BI_3RD_PAGE	0x10000000
+ 

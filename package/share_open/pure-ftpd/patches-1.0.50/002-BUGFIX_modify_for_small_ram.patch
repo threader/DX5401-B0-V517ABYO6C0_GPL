@@ -1,0 +1,19 @@
+diff --git a/src/ftpd.c b/src/ftpd.c
+index 8725464..5d98fb8 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -3975,12 +3975,14 @@ static int ul_handle_data(ULHandler * const ulhandler, off_t * const uploaded,
+         return -1;
+     }
+     free_memory_size = free_memory_size - readnb;
++#ifndef SMALL_RAM
+     if(free_memory_size < (2*1024*1024)){
+         free_memory_size = get_free_memory();
+         if(free_memory_size < (5*1024*1024)){
+             return -5;
+         }
+     }
++#endif
+     if (ul_dowrite(ulhandler, ulhandler->buf, readnb, uploaded) != 0) {
+         addreply_noformat(452, MSG_WRITE_FAILED);
+         return -1;

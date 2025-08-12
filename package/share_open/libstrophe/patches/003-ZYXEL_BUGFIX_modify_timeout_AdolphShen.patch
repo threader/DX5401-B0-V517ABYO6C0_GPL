@@ -1,0 +1,91 @@
+Index: libstrophe-0.12.2/src/conn.c
+===================================================================
+--- libstrophe-0.12.2.orig/src/conn.c
++++ libstrophe-0.12.2/src/conn.c
+@@ -107,7 +107,8 @@ static int _conn_connect(xmpp_conn_t *co
+                          unsigned short port,
+                          xmpp_conn_type_t type,
+                          xmpp_conn_handler callback,
+-                         void *userdata);
++                         void *userdata,
++                         int keepAlive);
+ static void _send_valist(xmpp_conn_t *conn,
+                          const char *fmt,
+                          va_list ap,
+@@ -786,7 +787,6 @@ int xmpp_connect_client(xmpp_conn_t *con
+         //port = altport ? altport : _conn_default_port(conn, XMPP_CLIENT);
+         strophe_debug(conn->ctx, "xmpp", "ServerConnectAlgorithm is ServerTable,Port setting sucess!\n");
+         port = xmppcData->serverPort;
+-        //strophe_debug(conn->ctx, "xmpp", "%d %s\n", __LINE__, __func__);
+         found = XMPP_DOMAIN_ALTDOMAIN;
+     }
+ #endif
+@@ -799,7 +799,7 @@ int xmpp_connect_client(xmpp_conn_t *con
+             rr = rr->next;
+         }
+         rc = _conn_connect(conn, domain, host, port, XMPP_CLIENT, callback,
+-                           userdata);
++                           userdata, xmppcData->keepAlive);
+     } while (rc != 0 && rr != NULL);
+ 
+     strophe_free(conn->ctx, domain);
+@@ -854,7 +854,7 @@ int xmpp_connect_component(xmpp_conn_t *
+     /* JID serves as an identifier here and will be used as "to" attribute
+        of the stream */
+     return _conn_connect(conn, conn->jid, server, port, XMPP_COMPONENT,
+-                         callback, userdata);
++                         callback, userdata, NULL);
+ }
+ 
+ /** Initiate a raw connection to the XMPP server.
+@@ -1875,7 +1875,8 @@ static int _conn_connect(xmpp_conn_t *co
+                          unsigned short port,
+                          xmpp_conn_type_t type,
+                          xmpp_conn_handler callback,
+-                         void *userdata)
++                         void *userdata,
++                         int keepAlive)
+ {
+     xmpp_open_handler open_handler;
+ 
+@@ -1899,6 +1900,11 @@ static int _conn_connect(xmpp_conn_t *co
+     if (conn->sock == -1)
+         return XMPP_EINT;
+ 
++	if(keepAlive){
++		keepAlive=keepAlive*1000*2+2000;//2*keepAlive+2 sec
++		sock_set_timeout(conn->sock, keepAlive);
++	}
++
+     /* setup handler */
+     conn->conn_handler = callback;
+     conn->userdata = userdata;
+Index: libstrophe-0.12.2/src/sock.c
+===================================================================
+--- libstrophe-0.12.2.orig/src/sock.c
++++ libstrophe-0.12.2/src/sock.c
+@@ -115,6 +115,13 @@ sock_t sock_connect(xmpp_conn_t *conn, c
+ 
+     return sock;
+ }
++//ZYXEL set TCP_USER_TIMEOUT
++int sock_set_timeout(const sock_t sock, int timeout)
++{
++	if (-1 == setsockopt(sock, IPPROTO_TCP, TCP_USER_TIMEOUT, &timeout, sizeof (timeout))) {
++     //strophe_debug(conn->ctx, "xmpp", "set TCP_USER_TIMEOUT error\n");
++	}
++}
+ 
+ int sock_set_keepalive(sock_t sock,
+                        int timeout,
+Index: libstrophe-0.12.2/src/sock.h
+===================================================================
+--- libstrophe-0.12.2.orig/src/sock.h
++++ libstrophe-0.12.2/src/sock.h
+@@ -48,5 +48,5 @@ int sock_set_keepalive(sock_t sock,
+                        int interval,
+                        int count,
+                        unsigned int user_timeout);
+-
++int sock_set_timeout(const sock_t sock, int timeout);
+ #endif /* __LIBSTROPHE_SOCK_H__ */

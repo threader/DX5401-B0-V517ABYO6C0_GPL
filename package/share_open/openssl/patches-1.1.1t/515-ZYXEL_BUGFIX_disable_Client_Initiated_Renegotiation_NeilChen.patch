@@ -1,0 +1,14 @@
+Index: openssl-1.1.1t/ssl/statem/statem_srvr.c
+===================================================================
+--- openssl-1.1.1t.orig/ssl/statem/statem_srvr.c
++++ openssl-1.1.1t/ssl/statem/statem_srvr.c
+@@ -1394,6 +1394,9 @@ MSG_PROCESS_RETURN tls_process_client_he
+                      ERR_R_INTERNAL_ERROR);
+             goto err;
+         }
++#ifdef SSL_OP_NO_RENEGOTIATION
++        SSL_set_options(s, SSL_OP_NO_RENEGOTIATION);
++#endif
+         if ((s->options & SSL_OP_NO_RENEGOTIATION) != 0
+                 || (!s->s3->send_connection_binding
+                     && (s->options

@@ -1,0 +1,100 @@
+Index: ppp-2.4.3/pppd/options.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/options.c
++++ ppp-2.4.3/pppd/options.c
+@@ -126,6 +126,8 @@ int	child_wait = 5;		/* # seconds to wai
+ #if 1 /* tty device, ZyXEL */
+ int tty_dev = 0;		/* if it is a tty device, set tty_dev to be 1 */
+ #endif
++/* Initial timeout for PADO/PADS */
++int PADI_interval = 5;
+ 
+ #ifdef MAXOCTETS
+ unsigned int  maxoctets = 0;    /* default - no limit */
+@@ -221,6 +223,8 @@ option_t general_options[] = {
+       "Set time in seconds before retrying connection",
+       OPT_PRIO, &holdoff_specified },
+ 
++    { "PADI_interval", o_int, &PADI_interval, "Set interval time in seconds for send PADI, OPT_PRI", OPT_PRIO },
++
+     { "idle", o_int, &idle_time_limit,
+       "Set time in seconds before disconnecting idle link", OPT_PRIO },
+ 
+Index: ppp-2.4.3/pppd/plugins/rp-pppoe/discovery.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/plugins/rp-pppoe/discovery.c
++++ ppp-2.4.3/pppd/plugins/rp-pppoe/discovery.c
+@@ -696,7 +696,7 @@ discovery(PPPoEConnection *conn)
+ {
+     int padiAttempts = 0;
+     int padrAttempts = 0;
+-    int timeout = PADI_TIMEOUT;
++    int timeout = PADI_interval;
+     int oldSession = 0;
+ #ifdef ABOG_CUSTOMIZATION
+ 	int rand_send_PADI_time = 0;
+@@ -718,12 +718,14 @@ discovery(PPPoEConnection *conn)
+     }
+ 
+     do {
+-	padiAttempts++;
+-	if (padiAttempts > MAX_PADI_ATTEMPTS) {
+-	    warn("Timeout waiting for PADO packets");
+-	    close(conn->discoverySocket);
+-	    conn->discoverySocket = -1;
+-	    return;
++	if(holdoff > 0){
++		padiAttempts++;
++		if (padiAttempts > MAX_PADI_ATTEMPTS) {
++			warn("Timeout waiting for PADO packets");
++			close(conn->discoverySocket);
++			conn->discoverySocket = -1;
++			return;
++		}
+ 	}
+ #if defined(USA_PRODUCT) || defined(SEND_PADT_BEFORE_DISCOVERY)
+     conn->session = oldSession;
+@@ -770,7 +772,7 @@ discovery(PPPoEConnection *conn)
+ 	exit(0);
+     }
+ 
+-    timeout = PADI_TIMEOUT;
++    timeout = PADI_interval;
+     do {
+ 	padrAttempts++;
+ 	if (padrAttempts > MAX_PADI_ATTEMPTS) {
+Index: ppp-2.4.3/pppd/pppd.h
+===================================================================
+--- ppp-2.4.3.orig/pppd/pppd.h
++++ ppp-2.4.3/pppd/pppd.h
+@@ -312,6 +312,7 @@ extern char	*ipparam;	/* Extra parameter
+ extern bool	cryptpap;	/* Others' PAP passwords are encrypted */
+ extern int	idle_time_limit;/* Shut down link if idle for this long */
+ extern int	holdoff;	/* Dead time before restarting */
++extern int	PADI_interval; /* Initial timeout for PADO/PADS */
+ #ifdef ABOG_CUSTOMIZATION
+ extern int	count_sendPADI;	/* count how many packets sending */
+ #endif
+Index: ppp-2.4.3/pppd/plugins/rp-pppoe/pppoe.h
+===================================================================
+--- ppp-2.4.3.orig/pppd/plugins/rp-pppoe/pppoe.h
++++ ppp-2.4.3/pppd/plugins/rp-pppoe/pppoe.h
+@@ -185,14 +185,11 @@ extern UINT16_t Eth_PPPOE_Session;
+ /* How many PADI/PADS attempts? */
+ #define MAX_PADI_ATTEMPTS 10
+ 
+-/* Initial timeout for PADO/PADS */
+-#ifdef ACEN_CUSTOMIZATION
+-#define PADI_TIMEOUT 30
+-#elif ACBD_CUSTOMIZATION
+-#define PADI_TIMEOUT 60
+-#else
++/* Initial timeout for PADO/PADS
++2023/05/25: Changed to parameter control: PADI_interval
++*/
+ #define PADI_TIMEOUT 5
+-#endif
++
+ 
+ /* States for scanning PPP frames */
+ #define STATE_WAITFOR_FRAME_ADDR 0

@@ -1,0 +1,62 @@
+Index: ppp-2.4.3/pppd/plugins/rp-pppoe/discovery.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/plugins/rp-pppoe/discovery.c
++++ ppp-2.4.3/pppd/plugins/rp-pppoe/discovery.c
+@@ -45,6 +45,8 @@ static char const RCSID[] =
+ 
+ #include <signal.h>
+ 
++#include "zos_api.h"
++
+ #if 1 /* vlanautohunt, ZyXEL, John*/
+ int vid = -1;
+ 
+@@ -82,6 +84,8 @@ zcfgRet_t pppoeMsgSend(uint32_t msgType,
+ }
+ #endif
+ 
++extern zcfgRet_t pppdMsgSend(uint32_t, zcfgEid_t, int, const char *);
++
+ /**********************************************************************
+ *%FUNCTION: parseForHostUniq
+ *%ARGUMENTS:
+@@ -312,7 +316,7 @@ parsePADSTags(UINT16_t type, UINT16_t le
+ void
+ sendPADI(PPPoEConnection *conn)
+ {
+-    PPPoEPacket packet;
++	PPPoEPacket packet;
+     unsigned char *cursor = packet.payload;
+     PPPoETag *svc = (PPPoETag *) (&packet.payload);
+     UINT16_t namelen = 0;
+@@ -514,7 +518,7 @@ waitForPADO(PPPoEConnection *conn, int t
+ void
+ sendPADR(PPPoEConnection *conn)
+ {
+-    PPPoEPacket packet;
++	PPPoEPacket packet;
+     PPPoETag *svc = (PPPoETag *) packet.payload;
+     unsigned char *cursor = packet.payload;
+ 
+@@ -571,6 +575,21 @@ sendPADR(PPPoEConnection *conn)
+ 	memcpy(cursor, &maxPayload, sizeof(mru) + TAG_HDR_SIZE);
+ 	cursor += sizeof(mru) + TAG_HDR_SIZE;
+ 	plen += sizeof(mru) + TAG_HDR_SIZE;
++	
++	struct json_object *ppp_arg = NULL;
++	const char *payload = NULL;
++	int payloadLen = 0;
++	char cmd[36] ={0};
++	zos_snprintf(cmd, sizeof(cmd), "%d", mru);
++	
++	ppp_arg = json_object_new_object();
++			json_object_object_add(ppp_arg, "currentMTU", json_object_new_string(cmd));	
++	json_object_object_add(ppp_arg, "linkname", json_object_new_string(linkname));
++
++	payload = json_object_to_json_string(ppp_arg);
++	payloadLen = strlen(payload) + 1;
++	pppdMsgSend(ZCFG_MSG_PPPD_EVENT , ZCFG_EID_ESMD, payloadLen, payload);
++	json_object_put(ppp_arg);
+     }
+ 
+     /* Copy cookie and relay-ID if needed */

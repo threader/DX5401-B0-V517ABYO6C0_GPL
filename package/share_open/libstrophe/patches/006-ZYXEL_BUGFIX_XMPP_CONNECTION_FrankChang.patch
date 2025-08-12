@@ -1,0 +1,15 @@
+diff -ruN a/src/conn.c b/src/conn.c
+--- a/src/conn.c	2023-11-16 23:37:54.848258000 +0800
++++ b/src/conn.c	2023-11-20 16:56:56.360199799 +0800
+@@ -763,6 +763,11 @@
+     } else if (!conn->tls_legacy_ssl) {
+         found = resolver_srv_lookup(conn->ctx, "xmpp-client", "tcp", domain,
+                                     &srv_rr_list);
++		if(!found) {
++			host = domain;
++			port = altport ? altport : _conn_default_port(conn, XMPP_CLIENT);
++			found = XMPP_DOMAIN_ALTDOMAIN;
++		}
+     }
+ #if 1//ZYXEL
+     }

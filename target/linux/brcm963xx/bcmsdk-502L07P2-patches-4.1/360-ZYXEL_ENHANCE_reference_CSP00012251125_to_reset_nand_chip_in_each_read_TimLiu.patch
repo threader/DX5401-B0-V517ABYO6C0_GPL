@@ -1,0 +1,107 @@
+Index: linux-4.1.52/drivers/mtd/nand/nand_base.c
+===================================================================
+--- linux-4.1.52.orig/drivers/mtd/nand/nand_base.c
++++ linux-4.1.52/drivers/mtd/nand/nand_base.c
+@@ -1664,6 +1664,13 @@ static int nand_do_read_ops(struct mtd_i
+ 	int retry_mode = 0;
+ 	bool ecc_fail = false;
+ 
++	if (chip->options & NAND_RESET_CHIP_IN_EACH_READ) {
++		//printk("nand is MX30LF4G28AD\n");
++		//For testing ,add by bcm.
++		chip->cmdfunc(mtd, NAND_CMD_RESET, -1, -1);   //Add this line , first reset device
++		//End
++	}
++
+ 	chipnr = (int)(from >> chip->chip_shift);
+ 	chip->select_chip(mtd, chipnr);
+ 
+Index: linux-4.1.52/drivers/mtd/nand/nand_ids.c
+===================================================================
+--- linux-4.1.52.orig/drivers/mtd/nand/nand_ids.c
++++ linux-4.1.52/drivers/mtd/nand/nand_ids.c
+@@ -65,7 +65,7 @@ struct nand_flash_dev nand_flash_ids[] =
+ 		  SZ_2K, SZ_512, SZ_128K, 0, 2, 64, NAND_ECC_INFO(1, SZ_512), 0, 0x00420000, 0x00000005 },
+ 	{"MX30LF4G28AD 3.3V 8-bit",
+ 		{ .id = {0xc2, 0xdc, 0x90, 0xa2, 0x57, 0x03} },
+-		  SZ_4K, SZ_512, SZ_256K, NAND_DISABLE_PREFETCH, 6, 256, NAND_ECC_INFO(8, SZ_512), 0, 0x00300000, 0x00000a05 },
++		  SZ_4K, SZ_512, SZ_256K, (NAND_DISABLE_PREFETCH|NAND_RESET_CHIP_IN_EACH_READ), 6, 256, NAND_ECC_INFO(8, SZ_512), 0, 0x00300000, 0x00000a05 },
+ #endif
+ 	LEGACY_ID_NAND("NAND 4MiB 5V 8-bit",   0x6B, 4, SZ_8K, SP_OPTIONS),
+ 	LEGACY_ID_NAND("NAND 4MiB 3,3V 8-bit", 0xE3, 4, SZ_8K, SP_OPTIONS),
+Index: linux-4.1.52/include/linux/mtd/nand.h
+===================================================================
+--- linux-4.1.52.orig/include/linux/mtd/nand.h
++++ linux-4.1.52/include/linux/mtd/nand.h
+@@ -201,6 +201,9 @@ typedef enum {
+ 
+ /* NOP=1 NAND SLC device */
+ #define NAND_PAGE_NOP1		0x20000000
++
++/* Reference CSP CS00012251125, reset NAND in each read operation*/
++#define NAND_RESET_CHIP_IN_EACH_READ	0x40000000
+ #endif
+ 
+ /* Options set by nand scan */
+Index: linux-4.1.52/drivers/mtd/nand/brcmnand/brcmnand.c
+===================================================================
+--- linux-4.1.52.orig/drivers/mtd/nand/brcmnand/brcmnand.c
++++ linux-4.1.52/drivers/mtd/nand/brcmnand/brcmnand.c
+@@ -130,7 +130,8 @@ struct brcm_nand_dma_desc {
+ #define BRCMNAND_MIN_DEVSIZE	(4ULL * 1024 * 1024)
+ 
+ #define NAND_CTRL_RDY			(INTFC_CTLR_READY | INTFC_FLASH_READY)
+-#define NAND_POLL_STATUS_TIMEOUT_MS	100
++//#define NAND_POLL_STATUS_TIMEOUT_MS	100
++#define NAND_POLL_STATUS_TIMEOUT_MS	1000
+ 
+ /* Controller feature flags */
+ enum {
+@@ -1472,9 +1473,12 @@ static void brcmnand_send_cmd(struct brc
+ 	if (oops_in_progress) {
+ 		if ((!(intfc & INTFC_CTLR_READY)) && brcmnand_wait_cmd(host, 5))
+ 			return;
+-	} else
++	}
++	else if ((!(intfc & INTFC_CTLR_READY)) && brcmnand_wait_cmd(host, 500))
+ #endif
++	{
+ 	BUG_ON(!(intfc & INTFC_CTLR_READY));
++	}
+ #endif
+ 
+ 	mb(); /* flush previous writes */
+@@ -1500,16 +1504,16 @@ static int brcmnand_waitfunc(struct mtd_
+ 
+ 	dev_dbg(ctrl->dev, "wait on native cmd %d\n", ctrl->cmd_pending);
+ #if defined(CONFIG_BCM_KF_MTD_BCMNAND)
+-	if (ctrl->cmd_pending && brcmnand_wait_cmd(host, 100) != 0 ) {
++	if (ctrl->cmd_pending && brcmnand_wait_cmd(host, 1000) != 0 ) {
+ #else
+ 	if (ctrl->cmd_pending &&
+-			wait_for_completion_timeout(&ctrl->done, msecs_to_jiffies(100)) <= 0) {
++			wait_for_completion_timeout(&ctrl->done, msecs_to_jiffies(1000)) <= 0) {
+ #endif
+ 		u32 cmd = brcmnand_read_reg(ctrl, BRCMNAND_CMD_START)
+ 					>> brcmnand_cmd_shift(ctrl);
+ 
+ 		dev_err_ratelimited(ctrl->dev,
+-			"timeout waiting for command %#02x\n", cmd);
++			"timeout 1000ms waiting for command %#02x\n", cmd);
+ 		dev_err_ratelimited(ctrl->dev, "intfc status %08x\n",
+ 			brcmnand_read_reg(ctrl, BRCMNAND_INTFC_STATUS));
+ 	}
+@@ -1873,6 +1877,13 @@ static int brcmnand_read_by_pio(struct m
+ 	struct brcmnand_controller *ctrl = host->ctrl;
+ 	int i, j, ret = 0;
+ 
++#if 0 // from 347-BRCM_BUGFIX_CS00012251125_fix_flash_CPU_access_timeout_RexChen.patch
++	//first reset flash device, it is only for testing.
++	brcmnand_send_cmd(host, CMD_FLASH_RESET);
++	brcmnand_waitfunc(mtd, chip);
++	//end
++#endif
++
+ #if 1
+ 	brcmnand_clear_ecc_addr(ctrl);
+ #else

@@ -1,0 +1,28 @@
+Index: ppp-2.4.3/pppd/plugins/rp-pppoe/plugin.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/plugins/rp-pppoe/plugin.c
++++ ppp-2.4.3/pppd/plugins/rp-pppoe/plugin.c
+@@ -200,11 +200,9 @@ PPPOEConnectDevice(void)
+ 		}
+     } else {
+ #if defined(USA_PRODUCT) || defined(SEND_PADT_BEFORE_DISCOVERY)
+-		if(first_init == 1 && previousSession != NULL){
++		if(!ppp_session_number && previousSession != NULL){
+ 			unsigned int mac[ETH_ALEN];
+ 			int i ,ses;
+-			
+-			conn->discoverySocket = openInterface(conn->ifName, Eth_PPPOE_Discovery, conn->myEth);
+ 		
+ 			if (sscanf(previousSession, "%d:%x:%x:%x:%x:%x:%x",
+ 				   &ses, &mac[0], &mac[1], &mac[2],
+@@ -228,10 +226,6 @@ PPPOEConnectDevice(void)
+ 			//THIS IS A WORKAROUND, sometime send PADT fail, wait 2 second seems can resolve the problem.
+ 			sleep(2);
+ #endif
+-			sendPADT(conn, buf);
+-			close(conn->discoverySocket);
+-			conn->discoverySocket = -1;
+-			first_init = 0;
+ 		}
+         else if(ppp_session_number){
+             int i = 0;

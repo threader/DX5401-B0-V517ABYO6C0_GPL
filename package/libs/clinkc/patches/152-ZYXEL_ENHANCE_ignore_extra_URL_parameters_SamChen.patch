@@ -1,0 +1,56 @@
+Index: clinkc/include/cybergarage/http/chttp_authentication.h
+===================================================================
+--- clinkc.orig/include/cybergarage/http/chttp_authentication.h
++++ clinkc/include/cybergarage/http/chttp_authentication.h
+@@ -109,7 +109,7 @@ void initDigestInfo(CgHttpAuth **digest)
+ char *generateCnonce();
+ void generateNonce(char nonce[]);
+ void sendDigestChallenge(CgHttpRequest *httpReq, char *realm);
+-authRet_t cg_http_request_check_digest_auth(CgHttpRequest *httpReq, char *user, char *passwd);
++authRet_t cg_http_request_check_digest_auth(CgHttpRequest *httpReq, char *user, char *passwd, int length);
+ 
+ /*url encode and decode*/
+ /*note: please free the return pointer after using*/
+Index: clinkc/src/cybergarage/http/chttp_authentication.c
+===================================================================
+--- clinkc.orig/src/cybergarage/http/chttp_authentication.c
++++ clinkc/src/cybergarage/http/chttp_authentication.c
+@@ -703,10 +703,10 @@ void sendDigestChallenge(CgHttpRequest *
+ 	cg_http_response_delete( httpRes );
+ }
+ 
+-authRet_t cg_http_request_check_digest_auth(CgHttpRequest *httpReq, char *user, char *passwd)
++authRet_t cg_http_request_check_digest_auth(CgHttpRequest *httpReq, char *user, char *passwd, int length)
+ {
+ 	char *headerLine = NULL, *authMethod = NULL;
+-	char *method = NULL, *uripath = NULL;
++	char *method = NULL, *uripath = NULL, *tmp_uri = NULL;
+ 	CgHttpAuth *auth = NULL;
+ 	char *tmp = NULL;
+ 	char md5Input[1024]={0}, ha1[CG_MD5_STRING_BUF_SIZE]={0}, ha2[CG_MD5_STRING_BUF_SIZE]={0}, digest[CG_MD5_STRING_BUF_SIZE]={0}, hEntity[CG_MD5_STRING_BUF_SIZE]={0};
+@@ -859,7 +859,16 @@ authRet_t cg_http_request_check_digest_a
+ 			sscanf(tmp, "%08x", &auth->nc);
+ 
+ 		method				= cg_http_request_getmethod(httpReq);
+-		uripath				= cg_http_request_geturi(httpReq);
++		tmp_uri				= cg_http_request_geturi(httpReq);
++
++		uripath = (char *)ZOS_MALLOC(length);
++		if(uripath == NULL){
++			ZOS_PK_M("%s Fail to allocate memory\n", __FUNCTION__);
++			return HTTP_AUTH_NOT_EXIST;
++		}
++		memset(uripath, 0, length);
++
++		ZOS_STRNCPY(uripath, tmp_uri, length+1);
+ 
+ /*
+ 	if the algorithm is "MD5" or unspecified
+@@ -957,6 +966,7 @@ authRet_t cg_http_request_check_digest_a
+ 		return HTTP_AUTH_NOT_EXIST;
+ 	}
+ 
++	ZOS_FREE(uripath);
+ 	ZOS_FREE(auth);
+ 	return HTTP_AUTH_NOT_EXIST;
+ }

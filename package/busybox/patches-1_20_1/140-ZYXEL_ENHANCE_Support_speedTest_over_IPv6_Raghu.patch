@@ -1,0 +1,264 @@
+Index: busybox-1_20_1/networking/wget.c
+===================================================================
+--- busybox-1_20_1.orig/networking/wget.c
++++ busybox-1_20_1/networking/wget.c
+@@ -106,6 +106,7 @@ struct globals {
+ 	int32_t loopIndex;        /* where to direct output (-L) */
+ 	char *fileOutput;         /* where to direct output (-F) */
+ 	uint32_t sendComplete;    /* where to direct output (-S) */
++	char *ipVer;
+ #endif //PLATFORM_ECONET
+ #endif
+ 	int output_fd;
+@@ -151,6 +152,8 @@ static unsigned long long ifBytesSentEnd
+ 
+ static char ipDscp = 0;
+ static char speedTestEnable = 0;
++static char ipVer = 0;
++bool is_ipv6 = false;
+ static int32_t loopIndex = 0;
+ static uint32_t sendComplete = 1;              //0: disabled, 1: enabled
+ static uint32_t with_duration = 0;             //0: without duration, 1: with duration
+@@ -192,6 +195,7 @@ enum {
+ 	WGET_OPT_PASSIVE       = (1 << 18),
+ 	WGET_OPT_HEADER        = (1 << 19) * ENABLE_FEATURE_WGET_LONG_OPTIONS,
+ 	WGET_OPT_POST_DATA     = (1 << 20) * ENABLE_FEATURE_WGET_LONG_OPTIONS,
++	WGET_OPT_IPVERSION     = (1 << 21),
+ #else
+ 	WGET_OPT_RETRIES    = (1 << 12),                                            //R
+ 	WGET_OPT_PASSIVE    = (1 << 13),
+@@ -568,6 +572,21 @@ unsigned long long getSentByte(const cha
+ }
+ 
+ #if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST) && defined(PLATFORM_ECONET)
++void ipv6_expand(char* s_v6_addr, char* full_v6_addr)
++{
++	unsigned char v6_addr[16] = {0};
++
++	inet_pton(AF_INET6,s_v6_addr, v6_addr);
++	snprintf(full_v6_addr, INET6_ADDRSTRLEN + 1, "%02x%02x:%02x%02x:%02x%02x:%02x%02x:%02x%02x:%02x%02x:%02x%02x:%02x%02x",
++	(int)v6_addr[0], (int)v6_addr[1],
++	(int)v6_addr[2], (int)v6_addr[3],
++	(int)v6_addr[4], (int)v6_addr[5],
++	(int)v6_addr[6], (int)v6_addr[7],
++	(int)v6_addr[8], (int)v6_addr[9],
++	(int)v6_addr[10], (int)v6_addr[11],
++	(int)v6_addr[12], (int)v6_addr[13],
++	(int)v6_addr[14], (int)v6_addr[15]);
++}
+ void execute_speedtest(char *s, char *host_info, char *target_path, unsigned long *rev_bytes, unsigned long *send_bytes)
+ {
+ 	FILE *fp, *fp2;
+@@ -581,7 +600,8 @@ void execute_speedtest(char *s, char *ho
+ 	unsigned long sec_BOM = 0, sec_EOM = 0, usec_BOM = 0, usec_EOM = 0, diff_s = 0, diff_us = 0, diff = 0;
+ 	unsigned long total_byte_recv = 0, test_byte_recv = 0,total_byte_send = 0, http_average_rate = 0, total_download_rate = 0, download_len = 0,fsize = 0, speed_average_total = 0;
+ 	char diff_time[200] = {0};
+-	
++	char ip_6[INET6_ADDRSTRLEN + 1] = {0}, full_ip_6[INET6_ADDRSTRLEN + 1] = {0}, v6_port[10] = {0};
++	char ip_def6[INET6_ADDRSTRLEN + 1] = {0}, full_ip_def6[INET6_ADDRSTRLEN + 1] = {0}, otherparams[100], rtdev[30] = {0}, defaultRout[250+1] = {0};	
+ 	/*
+ 	   Set last part of speedtest.ko parameters,
+ 	   echo "destip=192.168.176.13" > /proc/tc3162/speed_test
+@@ -592,9 +612,20 @@ void execute_speedtest(char *s, char *ho
+ 	   echo "host=<domain name>:<port>" > /proc/tc3162/speed_test
+ 	   echo "action=GET /100MB.zip <domain name> <port>" > /proc/tc3162/speed_test
+ 	*/
+-	f_ip = strtok(s, ":");
+-	if(f_ip != NULL)
+-		f_port = strtok(NULL, ":");
++	if(!strstr(s, "[")) {
++		f_ip = strtok(s, ":");
++		if(f_ip != NULL)
++			f_port = strtok(NULL, ":");		
++	}
++	else {
++		sscanf(s, "[%[^]]]:%[^/]", ip_6, v6_port);
++		if(strstr(ip_6, "::")){
++			ipv6_expand(ip_6, full_ip_6);
++			f_ip = full_ip_6;
++		}else
++			f_ip = ip_6;
++		f_port = v6_port;
++	}
+ 
+ 	memset(&hint, 0 , sizeof(hint));
+ 	hint.ai_family = AF_INET; // ipv4 only
+@@ -734,30 +765,46 @@ void execute_speedtest(char *s, char *ho
+ 	//Ralph 20190402: Econet suggest run 4 sessions for downloading to effective use of bandwidth.
+ 	for(i = 0; i < 1; i++)
+ 	{
+-		if(f_url == NULL)
++		if(strstr(f_ip, ":"))
+ 		{
+-			// /* Set host */
++			/* Set gateway IPv6 */
++			memset(ip_def6, 0, sizeof(ip_def6));
++			memset(rtdev, 0, sizeof(rtdev));
+ 			memset(str, 0, sizeof(str));
+-			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s:%s\" > /proc/tc3162/speed_test", f_ip,f_port);
+-			ZOS_PK_M("sysCmd= %s\n",str);
+-			ZOS_SYSTEM_S(str);
++			FILE *p = popen("ip -6 route | grep 'default'", "r");
++			int n = p ? (fgets(defaultRout, 250, p) ? sscanf(defaultRout, "default via %s dev %s %s", ip_def6, rtdev, otherparams) : 0) : 0;
++			ZOS_PK_M("Cmd read count= %d\n",n);
++			if(n == 3){
++				ZOS_PK_M("Cmd read count= %d\n",n);
++				if(strstr(ip_def6, "::")){
++					ipv6_expand(ip_def6, full_ip_def6);
++					ZOS_STRNCPY(ip_def6, full_ip_def6, sizeof(ip_def6));
++				}
++				ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"gateway=%s\" > /proc/tc3162/speed_test", ip_def6);
++				ZOS_PK_M("sysCmd= %s\n",str);
++				ZOS_SYSTEM_S(str);
++				memset(str, 0, sizeof(str));
++				ZOS_SNPRINTF(str, sizeof(str)-1, "ping6 -I %s -c 1 %s &", rtdev, f_ip);
++				ZOS_PK_M("sysCmd= %s\n",str);
++				ZOS_SYSTEM_S(str);				
++			}
++			pclose(p);
++
++
+ 			memset(str, 0, sizeof(str));
+-			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_ip, f_port);
+-			ZOS_PK_M("sysCmd= %s\n", str);
+-			ZOS_SYSTEM_S(str);
++			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=[%s]\" > /proc/tc3162/speed_test", f_ip);
+ 		}
+ 		else
+ 		{
+-			/* Set host */
+-			// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s:%s\" > /proc/tc3162/speed_test", f_url, f_port);
+-            ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s:%s\" > /proc/tc3162/speed_test", f_ip, f_port);
+-			ZOS_PK_M("sysCmd= %s\n",str);
+-			ZOS_SYSTEM_S(str);
+-			// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_url, f_port);
+-			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_ip, f_port);
+-			ZOS_PK_M("sysCmd= %s\n", str);
+-			ZOS_SYSTEM_S(str);
++			memset(str, 0, sizeof(str));
++			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s\" > /proc/tc3162/speed_test", f_ip);
+ 		}
++		ZOS_PK_M("sysCmd= %s\n",str);
++		ZOS_SYSTEM_S(str);
++		memset(str, 0, sizeof(str));
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_ip, f_port);
++		ZOS_PK_M("sysCmd= %s\n", str);
++		ZOS_SYSTEM_S(str);
+ 		
+ 		//When set one by one session, it should first set ROMTime.
+ 		ZOS_SYSTEM_S("dmesg | tail -n 1 > /var/output");
+@@ -778,8 +825,38 @@ void execute_speedtest(char *s, char *ho
+ 	}
+ #else
+     /* Set host */
+-    memset(str, 0, sizeof(str));
+-    ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s\" > /proc/tc3162/speed_test", f_ip);
++	if(strstr(f_ip, ":"))
++	{
++		/* Set gateway IPv6 */
++		memset(ip_def6, 0, sizeof(ip_def6));
++		memset(rtdev, 0, sizeof(rtdev));
++		memset(str, 0, sizeof(str));
++		FILE *p = popen("ip -6 route | grep 'default'", "r");
++		int n = p ? (fgets(defaultRout, 250, p) ? sscanf(defaultRout, "default via %s dev %s %s", ip_def6, rtdev, otherparams) : 0) : 0;
++		if(n == 3){
++			if(strstr(ip_def6, "::")){
++				ipv6_expand(ip_def6, full_ip_def6);
++					ZOS_STRNCPY(ip_def6, full_ip_def6, sizeof(ip_def6));
++			}
++			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"gateway=%s\" > /proc/tc3162/speed_test", ip_def6);
++			ZOS_PK_M("sysCmd= %s\n",str);
++			ZOS_SYSTEM_S(str);
++			memset(str, 0, sizeof(str));
++			ZOS_SNPRINTF(str, sizeof(str)-1, "ping6 -I %s -c 1 %s &", rtdev, f_ip);
++			ZOS_PK_M("sysCmd= %s\n",str);
++			ZOS_SYSTEM_S(str);				
++		}
++		pclose(p);
++
++
++		memset(str, 0, sizeof(str));
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=[%s]\" > /proc/tc3162/speed_test", f_ip);
++	}
++	else
++	{
++		memset(str, 0, sizeof(str));
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s\" > /proc/tc3162/speed_test", f_ip);
++	}
+     ZOS_PK_M("sysCmd= %s\n",str);
+     ZOS_SYSTEM_S(str);
+     memset(str, 0, sizeof(str));
+@@ -1052,8 +1129,6 @@ static void progress_meter(int flag)
+ static ALWAYS_INLINE void progress_meter(int flag UNUSED_PARAM) { }
+ #endif
+ 
+-bool is_ipv6 = false;
+-
+ /* IPv6 knows scoped address types i.e. link and site local addresses. Link
+  * local addresses can have a scope identifier to specify the
+  * interface/link an address is valid on (e.g. fe80::1%eth0). This scope
+@@ -1720,7 +1795,19 @@ static void download_one_url(const char
+ 
+ 	redir_limit = 5;
+  resolve_lsa:
++#if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST) && defined(PLATFORM_ECONET)
++		if(!strcmp(G.ipVer, "6"))
++		{
++			lsa = host_and_af2sockaddr(server.host, server.port, AF_INET6);
++			is_ipv6 = true;
++		}
++		else
++		{
++			lsa = host_and_af2sockaddr(server.host, server.port, AF_INET);
++		}
++#else
+ 	lsa = host2sockaddr(server.host, server.port);
++#endif
+ #if defined(ZCFG_SUPPORT) //TR143
+ #ifdef ZYXEL_DL_DIAG_CALCULATION
+ 	strcpy(Latency, getLatency(server.host) );
+@@ -1775,7 +1862,7 @@ static void download_one_url(const char
+         }
+ 		getDateTime(TCPOpenResponseTime);
+ #if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST) && defined(PLATFORM_ECONET)
+-		if(speedTestEnable && !is_ipv6)
++		if(!strcmp(G.speedTestEnable, "1"))
+ 		{
+             getDateTime(ROMTime);
+ 			char *s = xmalloc_sockaddr2dotted(&lsa->u.sa);
+@@ -2188,7 +2275,8 @@ int wget_main(int argc UNUSED_PARAM, cha
+         "loopIndex"          Required_argument "L"
+         "fileOutput"         Required_argument "F"
+         "sendComplete"       Required_argument "S"
+-        "duration"           No_argument       "D"
++        "duration"           No_argument       "D"        
++		"ipVer"    			 Required_argument "V"
+ #endif //PLATFORM_ECONET
+ #endif
+ 		;
+@@ -2214,7 +2302,7 @@ int wget_main(int argc UNUSED_PARAM, cha
+ 	opt_complementary = "-1" IF_FEATURE_WGET_TIMEOUT(":T+") IF_FEATURE_WGET_LONG_OPTIONS(":\xfe::");
+ #if defined(ZCFG_SUPPORT) //TR143
+ #if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST) && defined(PLATFORM_ECONET)
+-	getopt32(argv, "csqO:P:Y:U:T:i:wd:M:E:L:F:S:DR:" /*ignored:*/ "t:",
++	getopt32(argv, "csqO:P:Y:U:T:i:wd:M:E:L:F:S:V:D:R:" /*ignored:*/ "t:",
+ #else
+ 	getopt32(argv, "csqO:P:Y:U:T:i:wd:M:R:" /*ignored:*/ "t:",
+ #endif
+@@ -2227,6 +2315,7 @@ int wget_main(int argc UNUSED_PARAM, cha
+ 		&G.loopIndex,
+ 		&G.fileOutput,
+ 		&G.sendComplete,
++		&G.ipVer,
+ #endif //PLATFORM_ECONET
+ 		NULL /* -t RETRIES */
+ 		IF_FEATURE_WGET_LONG_OPTIONS(, &headers_llist)
+@@ -2260,6 +2349,8 @@ int wget_main(int argc UNUSED_PARAM, cha
+  	if (option_mask32 & WGET_OPT_SENDCOMPLETE) printf("[%s:%d] WGET_OPT_SENDCOMPLETE \n", __FUNCTION__, __LINE__);
+  	if (option_mask32 & WGET_OPT_DURATION) printf("[%s:%d] WGET_OPT_DURATION \n", __FUNCTION__, __LINE__);
+ 
++	ipVer = (G.ipVer) ? xatou_range(G.ipVer, 0, 255) : 0;
++	ZOS_PK_M("ipVer: %u\n", ipVer);
+ #endif //PLATFORM_ECONET
+ 
+ #else

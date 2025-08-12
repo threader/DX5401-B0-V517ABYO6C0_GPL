@@ -1,0 +1,343 @@
+Index: clinkc/include/cybergarage/http/chttp.h
+===================================================================
+--- clinkc.orig/include/cybergarage/http/chttp.h
++++ clinkc/include/cybergarage/http/chttp.h
+@@ -162,7 +162,8 @@ extern "C" {
+ 
+ /*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
+ /*Our project's web needs to set " script-src 'self' 'unsafe-eval' 'unsafe-inline' ", or GUI cannot diaplay display normally!!!*/
+-#define CG_HTTP_CSP_CONTEXT "frame-ancestors \'self\'; script-src \'self\' \'unsafe-eval\' \'unsafe-inline\'; object-src \'self\'"
++#define CG_HTTP_CSP_CONTEXT "frame-ancestors \'self\';default-src \'self\';base-uri \'self\'; script-src \'self\' \'unsafe-eval\'; object-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data:;"
++#define CG_HTTP_CSP_CONTEXT_NONCE "frame-ancestors \'self\';default-src \'self\';base-uri \'self\'; script-src \'nonce-%s\' \'self\' \'unsafe-eval\'; object-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data:;"
+ 
+ #ifdef ZYXEL_SUPPORT_NESSUS
+ #define CG_HTTP_HSTS "Strict-Transport-Security"
+Index: clinkc/include/cybergarage/net/csocket.h
+===================================================================
+--- clinkc.orig/include/cybergarage/net/csocket.h
++++ clinkc/include/cybergarage/net/csocket.h
+@@ -202,6 +202,10 @@ BOOL cg_socket_connect(CgSocket *sock, c
+ BOOL cg_socket_connect_MARK(CgSocket *sock, char *addr, int port, const char *boundIfName, unsigned int MARK);
+ BOOL tr069_cg_socket_connect_MARK(CgSocket *sock, char *addr, int port, const char *boundIfName, unsigned int MARK); // 20160701 Max add
+ 
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++int send_nonce_file(CgSocket *sock, char *p);
++int cg_socket_add_nonce_to_file(CgSocket *sock, int fp, ssize_t flen, char **nonceFile, char *nonce, int nonceLen);
++#endif
+ int cg_socket_sendfile(CgSocket *sock, int fp, ssize_t flen);
+ #else
+ BOOL cg_socket_bind(CgSocket *sock, int bindPort, char *bindAddr, BOOL bindFlag, BOOL reuseFlag);
+Index: clinkc/src/cybergarage/http/chttp_request.c
+===================================================================
+--- clinkc.orig/src/cybergarage/http/chttp_request.c
++++ clinkc/src/cybergarage/http/chttp_request.c
+@@ -73,6 +73,10 @@ long int cg_total_elapsed_time;
+ #define WWAN_STORE_PATH "/var/wwan/tmp_wwanpackage"
+ #endif
+ 
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++char cspcontext[256] = {0};
++#endif
++
+ /****************************************
+ * cg_http_request_new
+ ****************************************/
+@@ -958,7 +962,14 @@ BOOL cg_http_request_postresponse(CgHttp
+ 	char *version, *reasonPhrase;
+ 	int statusCode;
+ 	char statusCodeBuf[CG_STRING_INTEGER_BUFLEN];
+-	
++    CgSysTime currTime;
++    currTime = cg_getcurrentsystemtime();
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++    char *nonceFile;
++    int bufferSize = 0,nonceLen = 0;
++    char *nonce = NULL;
++#endif
++
+ 	cg_log_debug_l4("Entering...\n");
+ 
+ 	sock = cg_http_request_getsocket(httpReq);
+@@ -968,13 +979,22 @@ BOOL cg_http_request_postresponse(CgHttp
+ 	cg_log_debug_s("Got request:\n");
+ 	cg_http_request_print(httpReq);
+ 	
+-	cg_http_response_setdate(httpRes, cg_http_getdate(cg_getcurrentsystemtime(), httpDate, sizeof(httpDate)));
++	cg_http_response_setdate(httpRes, cg_http_getdate(currTime, httpDate, sizeof(httpDate)));
+ 	//prevent ClickJacking attack
+ 	cg_http_response_setheadervalue(httpRes, CG_HTTP_XFRAME, CG_HTTP_XFRAME_SAMEORIGIN);
+ 
+ #ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
+ /*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
+-	cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_CONTEXT);
++    if(cspcontext[0] == '\0') {
++        nonceLen = cg_generate_nonce(currTime, &nonce);
++		if (nonce != NULL)
++			free(nonce);
++	}
++	
++	if (cspcontext[0] != '\0')
++		cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, cspcontext);
++	else
++		cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_CONTEXT);
+ #else
+ 	cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_SELF);
+ #endif
+@@ -1029,6 +1049,28 @@ BOOL cg_http_request_postresponse(CgHttp
+ #ifdef ZYXEL_PATCH
+ #include <sys/stat.h> 
+ #include <fcntl.h>
++
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++int cg_generate_nonce(CgSysTime currTime, char **nonce)
++{
++	char nonceBuf[10] = {0};
++	int nonceLen = 0;
++	srand(currTime);
++	snprintf(nonceBuf, sizeof(nonceBuf), "%09ld", rand());
++	nonceLen = b64_encode(nonceBuf, sizeof(nonceBuf), NULL, 0);
++	*nonce = (char*)malloc(nonceLen + 1);
++	if (*nonce == NULL) {
++	    cg_log_debug_s("error: out of memory,%s,%d\n",__FUNCTION__,__LINE__);
++		return 0;
++	}
++	memset( *nonce, 0, nonceLen + 1);
++	/* Perform base64 encoding*/
++	b64_encode(nonceBuf, sizeof(nonceBuf), *nonce, nonceLen);
++	snprintf(cspcontext, sizeof(cspcontext), CG_HTTP_CSP_CONTEXT_NONCE, *nonce);
++	return nonceLen;
++}
++#endif
++
+ BOOL cg_http_request_postFile(CgHttpRequest *httpReq, CgHttpResponse *httpRes, const char *file, BOOL chunked)
+ {
+ 	CgSocket *sock;
+@@ -1039,24 +1081,54 @@ BOOL cg_http_request_postFile(CgHttpRequ
+ 	struct stat st;
+ 	int fp = 0;
+ 	BOOL ret = FALSE;
+-	
++    CgSysTime currTime;
++    currTime = cg_getcurrentsystemtime();
++
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++    char *nonceFile = NULL, *nonce = NULL;
++    int bufferSize = 0, nonceLen = 0;
++#endif
+ 	cg_log_debug_l4("Entering...\n");
+ 	if( ! stat(file, &st) && st.st_mode & S_IFREG && (fp = open(file, O_RDONLY)) >0){
+-		cg_http_response_setcontentlength(httpRes, st.st_size);
+-		
++
+ 		sock = cg_http_request_getsocket(httpReq);
+ 		cg_socket_nopush(sock);
+ 
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++        if(!(strstr(file,"/web/index.html") && cg_socket_isssl(sock) == TRUE))
++#endif
++            cg_http_response_setcontentlength(httpRes, st.st_size);    
++     
+ 		cg_log_debug_s("Got request:\n");
+ 		cg_http_request_print(httpReq);
++        
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++		if(strstr(file,"/web/index.html") && cg_socket_isssl(sock) == TRUE
++			&& (nonceLen = cg_generate_nonce(currTime, &nonce)) != 0){
++		    bufferSize = cg_socket_add_nonce_to_file(sock, fp, st.st_size, &nonceFile, nonce, nonceLen);
++			if (nonceFile != NULL)
++				cg_http_response_setcontentlength(httpRes, bufferSize);
++			else
++				cg_http_response_setcontentlength(httpRes, st.st_size);
++        }
++		else if(cspcontext[0] == '\0') {
++			nonceLen = cg_generate_nonce(currTime, &nonce);
++		}
+ 		
+-		cg_http_response_setdate(httpRes, cg_http_getdate(cg_getcurrentsystemtime(), httpDate, sizeof(httpDate)));
++		if (nonce != NULL)
++			free(nonce);
++#endif
++
++		cg_http_response_setdate(httpRes, cg_http_getdate(currTime, httpDate, sizeof(httpDate)));
+ 		//prevent ClickJacking attack
+ 		cg_http_response_setheadervalue(httpRes, CG_HTTP_XFRAME, CG_HTTP_XFRAME_SAMEORIGIN);
+ 
+ #ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
+ /*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
+-	cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_CONTEXT);
++	if (cspcontext[0] != '\0')
++		cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, cspcontext);
++	else
++		cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_CONTEXT);
+ #else
+ 	cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_SELF);
+ #endif
+@@ -1098,8 +1170,14 @@ BOOL cg_http_request_postFile(CgHttpRequ
+ 			
+ 		/**** send header and content ****/
+ 		cg_http_packet_post((CgHttpPacket *)httpRes, sock);
+-		
+-		cg_socket_sendfile(sock, fp, st.st_size);
++
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++        if(strstr(file,"/web/index.html") && cg_socket_isssl(sock) == TRUE && nonceFile != NULL){
++            send_nonce_file(sock, nonceFile);
++            free(nonceFile);
++        }else
++#endif
++			cg_socket_sendfile(sock, fp, st.st_size);
+ 		close(fp);
+ 		
+ 		ret = TRUE;
+Index: clinkc/src/cybergarage/net/csocket.c
+===================================================================
+--- clinkc.orig/src/cybergarage/net/csocket.c
++++ clinkc/src/cybergarage/net/csocket.c
+@@ -1616,6 +1616,147 @@ int tr069_cg_socket_write(CgSocket *sock
+ #ifdef ZYXEL_PATCH
+ #include <sys/mman.h>
+ #define READBUFSIZE 2000
++
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++int send_nonce_file(CgSocket *sock, char *p)
++{
++
++    int nSent = 0;
++    if(p!=NULL){
++            int nWrite = strlen(p);
++#if defined(CG_USE_OPENSSL)
++            if (cg_socket_isssl(sock) == TRUE){ 
++                nSent = SSL_write(sock->ssl, p, nWrite);
++            }else
++#endif
++#if defined(BTRON) || (defined(TENGINE) && !defined(CG_TENGINE_NET_KASAGO))
++            nSent = so_send(sock->id, (B*)(p), nWrite, 0);
++#elif defined(TENGINE) && defined(CG_TENGINE_NET_KASAGO)
++            nSent = ka_send(sock->id, (B*)(p), nWrite, 0);
++#elif defined(ITRON)
++            nSent = tcp_snd_dat(sock->id, p, nWrite, TMO_FEVR);
++#else
++            nSent = send(sock->id, p, nWrite, 0);
++#endif
++    }
++    return nSent;
++}
++
++int cg_socket_add_nonce_to_file(CgSocket *sock, int fp, ssize_t flen, char **nonceFile, char *nonce, int nonceLen)
++{
++	ssize_t nSent, size_to_send;
++	int nTotalSent = 0;
++	int cmdPos = 0;
++	int retryCnt = 0;
++    int nonceSize = strlen("<script nonce=") + nonceLen + 3;
++    int nonceFileLen = 0;
++    char nonce_script[nonceSize];
++
++	cg_log_debug_l4("Entering...\n");
++
++	if (fp <= 0 || flen <= 0)
++		return 0;
++		
++	size_to_send = flen;
++#if defined(CG_HAVE_SENDFILE)
++	if (cg_socket_isssl(sock) == FALSE) {
++		do{
++			nSent = sendfile(sock->id, fp, 0, size_to_send);
++			if(nSent < 0 && ( errno == EINTR || errno == EAGAIN )){
++				if (CG_NET_SOCKET_SEND_RETRY_CNT < retryCnt++) break;
++				sleep( 1 );
++				continue;
++			}
++			else if(nSent < 0){
++				cg_log_debug_s("%s: socket errno %d! sockid = %d, nSent = %d\n",__FUNCTION__,errno,sock->id,nSent);
++				nTotalSent = -1;
++				goto error;
++			}
++			else if(nSent == 0){ 
++				break;
++			}
++			else{
++				size_to_send -= nSent;
++				nTotalSent += nSent;
++				retryCnt = 0;
++			}
++		} while (0 < size_to_send);
++	}
++	else{
++#endif
++#if defined(CG_USE_OPENSSL)
++	unsigned char* ptr = NULL;
++
++	ssize_t nRead = 0, nWrite = 0, n = 0;
++
++    snprintf(nonce_script, sizeof(nonce_script), "%s%s%s", "<script nonce=\"",nonce,"\"");
++    ssize_t original_len = strlen("<script");
++    ssize_t nonce_len = strlen(nonce_script);
++
++	ptr = (unsigned char*)malloc(flen + 1);
++    memset(ptr, 0, flen + 1);
++	if(ptr != NULL){
++		nSent = nRead = 0;
++		do{
++			if((nRead = read(fp, ptr, flen + 1))<=0){
++                if(nRead == 0 || CG_NET_SOCKET_SEND_RETRY_CNT < retryCnt++) break;
++                if( errno == EINTR || errno == EAGAIN ) sleep( 1 );
++                    continue;
++                }						
++				nWrite = nRead;
++
++            char* script_start = strstr(ptr, "<script");
++            nonceFileLen = flen+1;
++
++            while (script_start != NULL) {
++                nonceFileLen = nonceFileLen +(nonce_len-original_len);
++                script_start = strstr(script_start+ nonce_len, "<script");
++            }
++
++            *nonceFile = (unsigned char*)malloc(nonceFileLen);
++            memset(*nonceFile, 0, nonceFileLen);
++            strncpy(*nonceFile,ptr,nonceFileLen);
++            free(ptr);
++            script_start = strstr(*nonceFile, "<script");
++            
++            while (script_start != NULL) {
++                ssize_t remaining_len = strlen(script_start + original_len);
++                if (*nonceFile != NULL) {
++                    memmove(script_start + nonce_len, script_start + original_len, remaining_len + 1);
++                    strncpy(script_start, nonce_script, nonce_len);
++                    script_start = strstr(script_start+ nonce_len, "<script");
++                nWrite += (nonce_len - original_len);
++                }
++            }
++            (*nonceFile)[nonceFileLen] = '\0';
++		    if ( nWrite <= 0 ){
++			    if (CG_NET_SOCKET_SEND_RETRY_CNT < retryCnt++) break;
++		            continue;
++		    }
++		    else{
++		        size_to_send -= nWrite;
++				nTotalSent += nWrite;
++				retryCnt = 0;
++		    }
++		} while (0 < size_to_send);
++	}
++    
++#endif		
++#if defined(CG_HAVE_SENDFILE)
++	}
++#endif
++
++error:
++#ifdef SOCKET_DEBUG
++cg_log_debug_s("w %d : %s\n", nTotalSent, ((cmd != NULL) ? cmd : ""));
++#endif
++	
++	cg_log_debug_l4("Leaving...\n");
++
++	return nTotalSent;
++}
++#endif
++
+ int cg_socket_sendfile(CgSocket *sock, int fp, ssize_t flen)
+ {
+ 	ssize_t nSent, size_to_send;

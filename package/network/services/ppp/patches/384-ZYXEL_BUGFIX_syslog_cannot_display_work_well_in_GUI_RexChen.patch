@@ -1,0 +1,59 @@
+Index: ppp-2.4.3/pppd/ipcp.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/ipcp.c
++++ ppp-2.4.3/pppd/ipcp.c
+@@ -2075,7 +2075,12 @@ ipcp_up(f)
+     json_object_object_add(ppp_arg, "type", json_object_new_string("ipv4"));
+     json_object_object_add(ppp_arg, "state", json_object_new_string("up"));
+ 
+-    notice("Json PPP %s", json_object_to_json_string(ppp_arg));
++    notice("state: up");
++    notice("type: ipv4");
++    notice("linkname: %s", json_object_get_string(json_object_object_get(ppp_arg, "linkname")));
++    notice("dns: %s", json_object_get_string(json_object_object_get(ppp_arg, "dns")));
++    notice("remote: %s", json_object_get_string(json_object_object_get(ppp_arg, "remote")));
++    notice("ip: %s", json_object_get_string(json_object_object_get(ppp_arg, "ip")));
+     payload = json_object_to_json_string(ppp_arg);
+     payloadLen = strlen(payload) + 1;
+     pppdMsgSend(ZCFG_MSG_PPPD_EVENT , ZCFG_EID_ESMD, payloadLen, payload);
+@@ -2170,7 +2175,10 @@ ipcp_down(f)
+ 	    json_object_object_add(ppp_arg, "type", json_object_new_string("ipv4"));
+ 	    json_object_object_add(ppp_arg, "state", json_object_new_string("down"));
+ 
+-	    notice("Json PPP %s", json_object_to_json_string(ppp_arg));
++	    notice("state: down");
++	    notice("type: ipv4");
++	    notice("linkname: %s", linkname);
++	    notice("ip: %s", ip_ntoa(ipcp_gotoptions[f->unit].ouraddr));
+ 	    payload = json_object_to_json_string(ppp_arg);
+ 	    payloadLen = strlen(payload) + 1;
+ 	    pppdMsgSend(ZCFG_MSG_PPPD_EVENT , ZCFG_EID_ESMD, payloadLen, payload);
+Index: ppp-2.4.3/pppd/ipv6cp.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/ipv6cp.c
++++ ppp-2.4.3/pppd/ipv6cp.c
+@@ -1340,7 +1340,11 @@ ipv6cp_up(f)
+     json_object_object_add(ppp_arg, "type", json_object_new_string("ipv6"));
+     json_object_object_add(ppp_arg, "state", json_object_new_string("up"));
+ 
+-    notice("Json PPP %s", json_object_to_json_string(ppp_arg));
++    notice("state: up");
++    notice("type: ipv6");
++    notice("linkname: %s", linkname);
++    notice("remote: %s", llv6_ntoa(wo->hisid));
++    notice("local: %s", llv6_ntoa(wo->ourid));
+     payload = json_object_to_json_string(ppp_arg);
+     payloadLen = strlen(payload) + 1;
+     pppdMsgSend(ZCFG_MSG_PPPD_EVENT , ZCFG_EID_ESMD, payloadLen, payload);
+@@ -1385,7 +1389,10 @@ ipv6cp_down(f)
+     json_object_object_add(ppp_arg, "type", json_object_new_string("ipv6"));
+     json_object_object_add(ppp_arg, "state", json_object_new_string("down"));
+ 
+-    notice("Json PPP %s", json_object_to_json_string(ppp_arg));
++    notice("state: down");
++    notice("type: ipv6");
++    notice("linkname: %s", linkname);
++    notice("ip: %s", llv6_ntoa(ipv6cp_gotoptions[f->unit].ourid));
+     payload = json_object_to_json_string(ppp_arg);
+     payloadLen = strlen(payload) + 1;
+     pppdMsgSend(ZCFG_MSG_PPPD_EVENT , ZCFG_EID_ESMD, payloadLen, payload);

@@ -1,0 +1,254 @@
+Index: udhcp-0.9.8/Makefile
+===================================================================
+--- udhcp-0.9.8.orig/Makefile
++++ udhcp-0.9.8/Makefile
+@@ -110,6 +110,10 @@ ifneq ($(strip $(CONFIG_ACGK_CUSTOMIZATI
+ CFLAGS += -DCONFIG_ACGK_CUSTOMIZATION_TR069
+ endif
+ 
++ifneq ($(strip $(CONFIG_ACGK_ETHPORT_PRINCIPLE)),)
++CFLAGS += -DCONFIG_ACGK_ETHPORT_PRINCIPLE
++endif
++
+ ifneq ($(strip $(CONFIG_ZYXEL_OPAL_EXTENDER)),)
+ CFLAGS += -DZYXEL_OPAL_EXTENDER
+ endif
+Index: udhcp-0.9.8/dhcpc.c
+===================================================================
+--- udhcp-0.9.8.orig/dhcpc.c
++++ udhcp-0.9.8/dhcpc.c
+@@ -73,6 +73,10 @@ static int packet_num; /* = 0 */
+ static int fd;
+ static int signal_pipe[2];
+ 
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++static int fd_2 = -1;
++#endif
++
+ #define LISTEN_NONE 0
+ #define LISTEN_KERNEL 1
+ #define LISTEN_RAW 2
+@@ -115,6 +119,22 @@ struct client_config_t client_config = {
+ 	arp: "\0\0\0\0\0\0",		/* appease gcc-3.0 */
+ };
+ 
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++struct client_config_t client_config_2 = {
++	/* Default options. */
++	abort_if_no_lease: 0,
++	foreground: 0,
++	quit_after_lease: 0,
++	background_if_no_lease: 0,
++	interface: "eth0",
++	pidfile: NULL,
++	script: DEFAULT_SCRIPT,
++	clientid: NULL,
++	hostname: NULL,
++	ifindex: 0,
++	arp: "\0\0\0\0\0\0",		/* appease gcc-3.0 */
++};
++#endif
+ 
+ unsigned long getUptime()
+ {
+@@ -278,6 +298,12 @@ static void change_mode(int new_mode)
+ 		new_mode ? (new_mode == 1 ? "kernel" : "raw") : "none");
+ 	close(fd);
+ 	fd = -1;
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++	if(listenSecondIntf){
++		close(fd_2);
++		fd_2 = -1;
++	}
++#endif
+ 	listen_mode = new_mode;
+ }
+ 
+@@ -602,6 +628,10 @@ int discoverSet = 0;
+ #ifdef SUNRISE_DHCP_FORCE_RENEW //DHCP Force Renew  
+ 		{"renewkey",	required_argument,	0, 'K'},
+ #endif
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++		{"wandetect",	no_argument,	0, 'w'},
++		{"listenotherinterface",	required_argument,	0, 'l'},
++#endif
+ 		{"help",	no_argument,		0, '?'},
+ 		{0, 0, 0, 0}
+ 	};
+@@ -614,8 +644,12 @@ int discoverSet = 0;
+ #ifdef SUNRISE_DHCP_FORCE_RENEW //DHCP Force Renew
+ 		c = getopt_long(argc, argv, "c:fbH:h:i:np:qr:s:vV:C:I:SW:K:", arg_options, &option_index);
+ #else
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++                c = getopt_long(argc, argv, "c:fbH:h:i:np:qr:s:vV:C:I:SWwl:", arg_options, &option_index);
++#else
+ 		c = getopt_long(argc, argv, "c:fbH:h:i:np:qr:s:vV:C:I:SW", arg_options, &option_index);
+ #endif
++#endif
+ 		if (c == -1) break;
+ 		
+ 		switch (c) {
+@@ -680,6 +714,15 @@ int discoverSet = 0;
+ 			strcpy(Forecerenewkey, optarg);
+ 			break;
+ #endif
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++		case 'w':
++			wanDetect = 1;
++			break;
++		case 'l':
++			listenSecondIntf = 1;
++			client_config_2.interface =  optarg;
++			break;
++#endif
+ 		default:
+ 			show_usage();
+ 		}
+@@ -694,6 +737,14 @@ int discoverSet = 0;
+ 	if (read_interface(client_config.interface, &client_config.ifindex, 
+ 			   NULL, client_config.arp) < 0)
+ 		exit_client(1);
++
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++	if(listenSecondIntf){
++		if (read_interface(client_config_2.interface, &client_config_2.ifindex, 
++			   NULL, client_config_2.arp) < 0)
++		exit_client(1);
++	}
++#endif
+ 	
+ #if 1 /* ZyXEL DHCP options support, ZyXEL, John */
+ 	read_config_options(client_config.interface, vlanHuntEnable);
+@@ -734,13 +785,36 @@ int discoverSet = 0;
+ 				LOG(LOG_ERR, "FATAL: couldn't listen on socket on [%s, %d], %s", listen_mode == LISTEN_KERNEL?client_config.interface:"NULL", vlanId,strerror(errno));
+ 				exit_client(0);
+ 			}
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++			if(listenSecondIntf){
++				if (listen_mode == LISTEN_KERNEL)
++					fd_2 = listen_socket(INADDR_ANY, CLIENT_PORT, client_config_2.interface);
++				else
++					fd_2 = raw_socket(client_config_2.ifindex);
++
++				if (fd_2 < 0) {
++					LOG(LOG_ERR, "FATAL: couldn't listen on socket on [%s, %d], %s", listen_mode == LISTEN_KERNEL?client_config_2.interface:"NULL", vlanId,strerror(errno));
++					exit_client(0);
++				}
++			}
++#endif
+ 		}
+ 		if (fd >= 0) FD_SET(fd, &rfds);
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++		if(listenSecondIntf){
++			if (fd_2 >= 0) FD_SET(fd_2, &rfds);
++		}
++#endif
+ 		FD_SET(signal_pipe[0], &rfds);		
+ 
+ 		if (tv.tv_sec > 0) {
+ 			DEBUG(LOG_INFO, "Waiting on select...\n");
+ 			max_fd = signal_pipe[0] > fd ? signal_pipe[0] : fd;
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++			if(listenSecondIntf){
++				max_fd = fd_2 > max_fd ? fd_2 : max_fd;
++			}
++#endif
+ 			retval = select(max_fd + 1, &rfds, NULL, NULL, &tv);
+ 		} else retval = 0; /* If we already timed out, fall through */
+ 
+@@ -853,12 +927,29 @@ int discoverSet = 0;
+ 				timeout = 0x7fffffff;
+ 				break;
+ 			}
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++		}
++		else if (retval > 0 && listen_mode != LISTEN_NONE && (FD_ISSET(fd, &rfds) || (listenSecondIntf && FD_ISSET(fd_2, &rfds)))) {	
++#else
+ 		} else if (retval > 0 && listen_mode != LISTEN_NONE && FD_ISSET(fd, &rfds)) {
++#endif
+ 			/* a packet is ready, read it */
+-			
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++			if(FD_ISSET(fd, &rfds)){
++				if (listen_mode == LISTEN_KERNEL)
++					len = get_packet(&packet, fd);
++				else len = get_raw_packet(&packet, fd);
++			}
++			else if(listenSecondIntf && FD_ISSET(fd_2, &rfds)){
++				if (listen_mode == LISTEN_KERNEL)
++					len = get_packet(&packet, fd_2);
++				else len = get_raw_packet(&packet, fd_2);
++			}
++#else			
+ 			if (listen_mode == LISTEN_KERNEL)
+ 				len = get_packet(&packet, fd);
+ 			else len = get_raw_packet(&packet, fd);
++#endif
+ 			
+ 			if (len == -1 && errno != EINTR) {
+ 				DEBUG(LOG_INFO, "error on read, %s, reopening socket", strerror(errno));
+@@ -891,6 +982,15 @@ int discoverSet = 0;
+ 			case INIT_SELECTING:
+ 				/* Must be a DHCPOFFER to one of our xid's */
+ 				if (*message == DHCPOFFER) {
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++					if(wanDetect){
++						temp = get_option(&packet, 0x2b);
++						if (temp != NULL){
++							dhcpMsgSend(ZCFG_MSG_ETHWAN_DETECT, ZCFG_EID_ESMD_GROUND, 0, NULL);
++						}
++						exit_client(0);
++					}
++#endif
+ #ifdef SUNRISE_VLANHUNT_CUSTOMIZATION
+ 					temp = get_option(&packet, 0x2b);
+ 					if(vlanHuntEnable){
+Index: udhcp-0.9.8/options.c
+===================================================================
+--- udhcp-0.9.8.orig/options.c
++++ udhcp-0.9.8/options.c
+@@ -99,6 +99,10 @@ u_int32_t  X_TTNET_Bootp_Flag = 0;
+ #if 1 // Zyxel, customized retry times of dhcp discover & request (default: 3)
+ int X_ZYXEL_RetryCount = 3;
+ #endif
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++int wanDetect = 0;
++int listenSecondIntf = 0;
++#endif
+ 
+ /* get an option with bounds checking (warning, not aligned). */
+ unsigned char *get_option(struct dhcpMessage *packet, int code)
+@@ -387,6 +391,18 @@ int read_config_options(const char* intf
+ 		zcfgFeObjStructFree(mgmtSrvObj);
+ 	}
+ 
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++	if(wanDetect){
++		//enable option43
++		options[last_option_index - 2].flags |= OPTION_REQ;
++		sent_config_options[0] = DHCP_END;
++		hexStringToOption("3c0c64736c666f72756d2e6f7267", hexOpt);
++		add_option_string(sent_config_options, (unsigned char *)hexOpt);
++		optLen += hexOpt[1] + 2;
++		X_ZYXEL_RetryCount = 3;
++		return 0;
++	}
++#endif
+ 	//find ip.interface via interface name
+ 	IID_INIT(ipIfaceIid);
+ 	while(zcfgFeObjStructGetNext(RDM_OID_IP_IFACE, &ipIfaceIid, (void **)&ipIface) == ZCFG_SUCCESS) {
+Index: udhcp-0.9.8/options.h
+===================================================================
+--- udhcp-0.9.8.orig/options.h
++++ udhcp-0.9.8/options.h
+@@ -65,6 +65,10 @@ extern u_int32_t  X_TTNET_Bootp_Flag;
+ #if 1 // Zyxel, customized retry times of dhcp discover & request (default: 3)
+ extern int X_ZYXEL_RetryCount;
+ #endif
++#ifdef CONFIG_ACGK_ETHPORT_PRINCIPLE
++extern int wanDetect;
++extern int listenSecondIntf;
++#endif
+ 
+ unsigned char *get_option(struct dhcpMessage *packet, int code);
+ int end_option(unsigned char *optionptr);

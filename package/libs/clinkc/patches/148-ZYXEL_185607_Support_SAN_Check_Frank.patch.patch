@@ -1,0 +1,125 @@
+diff -ruN a/src/cybergarage/ssl/cssl.c b/src/cybergarage/ssl/cssl.c
+--- a/src/cybergarage/ssl/cssl.c	2023-03-16 00:46:18.487020000 +0800
++++ b/src/cybergarage/ssl/cssl.c	2023-03-17 22:55:16.132920666 +0800
+@@ -28,6 +28,9 @@
+ 
+ #ifdef ZYXEL_PATCH /*support ssl, ZyXEL 2013*/
+ #include <openssl/ssl.h>
++#include <openssl/x509.h>
++#include <openssl/x509v3.h>
++
+ #define CA_FILETYPE ".pem"
+ 
+ #if defined(CG_USE_OPENSSL)
+@@ -254,6 +257,79 @@
+ 	return TRUE;
+ }
+ 
++
++BOOL cg_ssl_extra_san_verify(CgSocket *sock ){
++	Cgctx *ctxdata = NULL;
++	int retverify;
++	X509	*cert = NULL;
++	X509_NAME *name = NULL;
++	char commonName[512]={0};
++	char *ptr = NULL;
++	BOOL result = FALSE;
++	ctxdata = (Cgctx *)sock->ctxdata;
++  	cert = SSL_get_peer_certificate(sock->ssl);
++	
++
++    int extIndex = X509_get_ext_by_NID(cert, NID_subject_alt_name, -1);
++    X509_EXTENSION *ext = X509_get_ext(cert, extIndex);
++
++    BIO *bio = BIO_new(BIO_s_mem());
++    X509V3_EXT_print(bio, ext, X509_FLAG_COMPAT, 0);
++    BUF_MEM *bptr;
++    BIO_get_mem_ptr(bio, &bptr);
++
++    // Parse the string to extract the subject alternative name(s)
++    char *start = strstr(bptr->data, "DNS:");
++    if (start != NULL) {
++        start += 4; // skip "DNS:"
++        while (*start != '\0') {
++            char *end = strchr(start, ',');
++            if (end == NULL) {
++                end = start + strlen(start);
++            }
++            int len = end - start;
++            char altName[len + 1];
++            strncpy(altName, start, len);
++            altName[len] = '\0';
++            printf("Subject Alternative Name: %s\n", altName);
++            start = end + 6;
++			
++			if(strcmp(altName, ctxdata->verify_cn) != 0 )//altName name may be  "*.test.com.tw", Motive
++			{
++				/* [Motive] altName name may be  "*.test.com.tw" , charisse */
++				if(strncmp(altName, "*.", 2)==0 ){
++					ptr = strstr(ctxdata->verify_cn, altName+2 );
++					if(ptr){
++						if((ptr-ctxdata->verify_cn)+strlen(altName)-2 == strlen(ctxdata->verify_cn) ){
++							printf("altName=%s, ctxdata->verify_cn=%s\n", altName, ctxdata->verify_cn);	// for test
++							printf("Alternative Name match host name\n");	// for test
++							X509_free(cert);
++							BIO_free(bio);
++							return TRUE;
++						}
++					}
++				}
++				/* Handle a suspect certificate here */
++				//cg_log_debug_l4("commonName=%s, ctxdata->verify_cn=%s\n", commonName, ctxdata->verify_cn);
++				//cg_log_debug_l4("Common Name doesn't match host name");
++				printf("altName=%s, ctxdata->verify_cn=%s\n", altName, ctxdata->verify_cn);	// for test
++				printf("Alternative Name doesn't match host name\n");	// for test
++			}
++			else
++			{
++				printf("altName=%s, ctxdata->verify_cn=%s\n", altName, ctxdata->verify_cn);	// for test
++				printf("Alternative Name match host name\n");	// for test
++				X509_free(cert);
++				BIO_free(bio);
++				return TRUE;
++			}
++        }
++    }
++    X509_free(cert);
++    BIO_free(bio);
++    return FALSE;
++}
++
+ BOOL cg_ssl_extra_verify(CgSocket *sock ){
+ 	Cgctx *ctxdata = NULL;
+ 	int retverify;
+@@ -261,6 +337,7 @@
+ 	X509_NAME *name = NULL;
+ 	char commonName[512]={0};
+ 	char *ptr = NULL;
++	BOOL result = FALSE;
+ 
+ 	ctxdata = (Cgctx *)sock->ctxdata;
+   	cert = SSL_get_peer_certificate(sock->ssl);
+@@ -282,19 +359,18 @@
+ 								return TRUE;
+ 							}
+ 						}
+-
+ 					}
+ 				    /* Handle a suspect certificate here */
+ 					//cg_log_debug_l4("commonName=%s, ctxdata->verify_cn=%s\n", commonName, ctxdata->verify_cn);
+-					//cg_log_debug_l4("Common Name doesn't math host name");
++					//cg_log_debug_l4("Common Name doesn't match host name");
+ 					printf("commonName=%s, ctxdata->verify_cn=%s\n", commonName, ctxdata->verify_cn);	// for test
+-					printf("Common Name doesn't math host name\n");	// for test
++					printf("Common Name doesn't match host name\n");	// for test
+ 					if(cert) X509_free(cert);
+-					return FALSE;
++					result = cg_ssl_extra_san_verify(sock);
++					return result;
+ 				}
+ 			}
+ 		}
+-
+   	}
+ 	if(cert) X509_free(cert);
+ 	return TRUE;

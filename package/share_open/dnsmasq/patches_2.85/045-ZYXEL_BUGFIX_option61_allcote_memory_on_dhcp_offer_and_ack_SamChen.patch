@@ -1,0 +1,52 @@
+Index: dnsmasq-2.85/src/dnsmasq.c
+===================================================================
+--- dnsmasq-2.85.orig/src/dnsmasq.c
++++ dnsmasq-2.85/src/dnsmasq.c
+@@ -634,6 +634,8 @@ main (int argc, char **argv)
+         _exit (0);
+     }
+ 
++    waitpid(pid, NULL, 0); /* bury zombie */
++
+     /* write pidfile _after_ forking ! */
+     if (daemon->runfile) {
+       int fd, err = 0;
+Index: dnsmasq-2.85/src/lease.c
+===================================================================
+--- dnsmasq-2.85.orig/src/lease.c
++++ dnsmasq-2.85/src/lease.c
+@@ -1304,7 +1304,7 @@ void lease_set_vendor(struct dhcp_lease
+   if (vendor <= 0)
+     return;
+   if (lease->vendorid) {
+-    if (!strcmp(lease->vendorid, vendor))
++    if (!strncmp(lease->vendorid, vendor, len))
+       return;
+     free(lease->vendorid);
+     lease->vendorid = NULL;
+Index: dnsmasq-2.85/src/rfc2131.c
+===================================================================
+--- dnsmasq-2.85.orig/src/rfc2131.c
++++ dnsmasq-2.85/src/rfc2131.c
+@@ -357,7 +357,9 @@ dhcp_reply (struct dhcp_context *context
+       clid = option_ptr (opt, 0);
+ 	  g_option_61 = 1;
+ 
+-	  g_option_61_clid = malloc(sizeof(unsigned char));
++	  if(!(g_option_61_clid = malloc(sizeof(unsigned char) * clid_len)))
++	      return 0;
++	  memset(g_option_61_clid, 0, sizeof(unsigned char) * clid_len);
+ 	  memcpy(g_option_61_clid, option_ptr (opt, 0), clid_len);
+     }
+ 
+@@ -1450,7 +1452,9 @@ dhcp_reply (struct dhcp_context *context
+ 	      clid = option_ptr (opt, 0);
+ 		  g_option_61 = 1;
+ 
+-		  g_option_61_clid = malloc(sizeof(unsigned char));
++		  if(!(g_option_61_clid = malloc(sizeof(unsigned char) * clid_len)))
++		      return 0;
++		  memset(g_option_61_clid, 0, sizeof(unsigned char) * clid_len);
+ 		  memcpy(g_option_61_clid, option_ptr (opt, 0), clid_len);
+       }
+ 

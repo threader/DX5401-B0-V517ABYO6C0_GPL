@@ -1,0 +1,4 @@
+config miniupnpd_releaseno
+	string
+	prompt "specify miniupnpd release no" if PACKAGE_miniupnpd
+	default "2.3.1"

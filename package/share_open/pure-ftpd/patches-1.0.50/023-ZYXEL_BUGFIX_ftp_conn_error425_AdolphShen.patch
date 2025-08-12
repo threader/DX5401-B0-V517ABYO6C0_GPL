@@ -1,0 +1,14 @@
+diff --git a/src/ftpd.c b/src/ftpd.c
+index 0b38f57..ae83465 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -5684,6 +5684,9 @@ static void doit(void)
+     for (;;) {
+         int eai;
+ 
++#if 1	//To avoid error 425, some of gcc module will caused getnameinfo return error.	
++        resolve_hostnames = 0;
++#endif
+         if ((eai = getnameinfo
+              ((struct sockaddr *) &peer, STORAGE_LEN(peer), host,
+               sizeof host, NULL, (size_t) 0U,

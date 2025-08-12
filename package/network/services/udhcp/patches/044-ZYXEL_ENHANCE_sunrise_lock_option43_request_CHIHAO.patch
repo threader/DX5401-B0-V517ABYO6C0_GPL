@@ -1,0 +1,40 @@
+Index: udhcp-0.9.8/options.c
+===================================================================
+--- udhcp-0.9.8.orig/options.c
++++ udhcp-0.9.8/options.c
+@@ -358,7 +358,9 @@ int read_config_options(const char* intf
+ {
+ 	rdm_Dhcpv4ReqOpt_t *reqOptObj = NULL;
+ 	rdm_Dhcpv4SentOpt_t *sentOptObj = NULL;
++	rdm_MgmtSrv_t *mgmtSrvObj = NULL;
+ 	objIndex_t optIid;
++	objIndex_t mgmtIid;
+ 	rdm_IpIface_t *ipIface = NULL;
+ 	rdm_Dhcpv4Client_t *dhcpcObj = NULL;
+ 	objIndex_t ipIfaceIid;
+@@ -376,6 +378,14 @@ int read_config_options(const char* intf
+ 	char tmpHexStr[256]={0};
+ 	int hostnameLen = 0;
+ #endif
++	bool changeAcsUrl = false;
++
++	IID_INIT(mgmtIid);
++	if(zcfgFeObjStructGet(RDM_OID_MGMT_SRV, &mgmtIid, (void **)&mgmtSrvObj) == ZCFG_SUCCESS){
++		if(mgmtSrvObj->X_ZYXEL_URLChangedViaOption43)
++			changeAcsUrl = true;
++		zcfgFeObjStructFree(mgmtSrvObj);
++	}
+ 
+ 	//find ip.interface via interface name
+ 	IID_INIT(ipIfaceIid);
+@@ -428,7 +438,9 @@ int read_config_options(const char* intf
+ 			}
+ 
+ 			if(reqOptObj->Tag == 0x2b){
+-				options[last_option_index - 2].flags |= OPTION_REQ;
++				if(!changeAcsUrl){
++					options[last_option_index - 2].flags |= OPTION_REQ;
++				}
+ 			}
+ 
+ 			if(reqOptObj->Tag == 0x79){

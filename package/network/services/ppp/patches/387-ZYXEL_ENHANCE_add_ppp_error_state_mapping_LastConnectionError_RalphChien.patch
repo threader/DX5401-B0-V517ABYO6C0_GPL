@@ -1,0 +1,308 @@
+Index: ppp-2.4.3/pppd/auth.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/auth.c
++++ ppp-2.4.3/pppd/auth.c
+@@ -266,6 +266,7 @@ int discovery_sock = -1;
+ #endif
+ 
+ extern char *crypt __P((const char *, const char *));
++extern void save_ppp_status __P((int));
+ 
+ /* Prototypes for procedures local to this file. */
+ 
+@@ -601,6 +602,7 @@ start_link(unit)
+     fd_ppp = the_channel->establish_ppp(devfd);
+     if (fd_ppp < 0) {
+ 	status = EXIT_FATAL_ERROR;
++    save_ppp_status(status);
+ 	goto disconnect;
+     }
+ 
+@@ -625,6 +627,8 @@ start_link(unit)
+     status = EXIT_NEGOTIATION_FAILED;
+     new_phase(PHASE_ESTABLISH);
+ 
++    save_ppp_status(status);
++
+     lcp_lowerup(0);
+     return;
+ 
+@@ -810,6 +814,7 @@ link_established(unit)
+ 	    warn("peer refused to authenticate: terminating link");
+ 	    lcp_close(unit, "peer refused to authenticate");
+ 	    status = EXIT_PEER_AUTH_FAILED;
++        save_ppp_status(status);
+ 	    return;
+ 	}
+     }
+@@ -819,6 +824,7 @@ link_established(unit)
+ 	warn("eap required to authenticate us but no suitable secrets");
+ 	lcp_close(unit, "couldn't negotiate eap");
+ 	status = EXIT_AUTH_TOPEER_FAILED;
++    save_ppp_status(status);
+ 	return;
+     }
+ 
+@@ -826,6 +832,7 @@ link_established(unit)
+ 	warn("peer doesn't want to authenticate us with eap");
+ 	lcp_close(unit, "couldn't negotiate eap");
+ 	status = EXIT_PEER_AUTH_FAILED;
++    save_ppp_status(status);
+ 	return;
+     }
+ #endif
+@@ -988,6 +995,7 @@ auth_peer_fail(unit, protocol)
+      */
+     lcp_close(unit, "Authentication failed");
+     status = EXIT_PEER_AUTH_FAILED;
++    save_ppp_status(status);
+ }
+ 
+ /*
+@@ -1070,6 +1078,7 @@ auth_withpeer_fail(unit, protocol)
+      */
+     lcp_close(unit, "Failed to authenticate ourselves to peer");
+     status = EXIT_AUTH_TOPEER_FAILED;
++    save_ppp_status(status);
+ 
+     //Zyxel, Ryan
+     fprintf(auth, "PPP Auth failed\n");
+@@ -1147,6 +1156,7 @@ np_up(unit, proto)
+ 	 * At this point we consider that the link has come up successfully.
+ 	 */
+ 	status = EXIT_OK;
++    save_ppp_status(status);
+ 	unsuccess = 0;
+ 	new_phase(PHASE_RUNNING);
+ 
+@@ -1240,6 +1250,7 @@ check_maxoctets(arg)
+ 	lcp_close(0, "Traffic limit");
+ 	need_holdoff = 0;
+ 	status = EXIT_TRAFFIC_LIMIT;
++    save_ppp_status(status);
+     } else {
+         TIMEOUT(check_maxoctets, NULL, maxoctets_timeout);
+     }
+@@ -1272,6 +1283,7 @@ check_idle(arg)
+ 	lcp_close(0, "Link inactive");
+ 	need_holdoff = 0;
+ 	status = EXIT_IDLE_TIMEOUT;
++    save_ppp_status(status);
+     } else {
+ 	TIMEOUT(check_idle, NULL, tlim);
+     }
+@@ -1286,6 +1298,7 @@ connect_time_expired(arg)
+ {
+     info("Connect time expired");
+     status = EXIT_CONNECT_TIME;
++    save_ppp_status(status);
+     lcp_close(0, "Connect time expired");	/* Close connection */
+ }
+ 
+Index: ppp-2.4.3/pppd/lcp.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/lcp.c
++++ ppp-2.4.3/pppd/lcp.c
+@@ -91,6 +91,8 @@ static void printendpoint __P((option_t
+ extern int tty_dev;		/* if it is a tty device, set tty_dev to be 1 */
+ #endif
+ 
++extern void save_ppp_status __P((int));
++
+ static option_t lcp_option_list[] = {
+     /* LCP options */
+     { "-all", o_special_noarg, (void *)noopt,
+@@ -2218,6 +2220,7 @@ void LcpLinkFailure (f)
+         notice("Serial link appears to be disconnected.");
+         lcp_close(f->unit, "Peer not responding");
+ 	status = EXIT_PEER_DEAD;
++    save_ppp_status(status);
+     }
+ }
+ 
+Index: ppp-2.4.3/pppd/main.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/main.c
++++ ppp-2.4.3/pppd/main.c
+@@ -159,6 +159,9 @@ int childwait_done;		/* have timed out w
+ TDB_CONTEXT *pppdb;		/* database for storing status etc. */
+ #endif
+ 
++//Zyxel, record previous ppp status.
++int pre_status = -1;
++
+ char db_key[32];
+ 
+ int (*holdoff_hook) __P((void)) = NULL;
+@@ -229,6 +232,7 @@ bool addr_obtained = 0;
+ #include "zcfg_common.h"
+ #include "zcfg_msg.h"
+ #include "zcfg_eid.h"
++#include "zos_api.h"
+ #endif
+ /*
+  * We maintain a list of child process pids and
+@@ -279,6 +283,9 @@ static void cleanup_db __P((void));
+ static void handle_events __P((void));
+ void print_link_stats __P((void));
+ 
++//Zyxel, save ppp status
++void save_ppp_status __P((int));
++
+ extern	char	*ttyname __P((int));
+ extern	char	*getlogin __P((void));
+ int main __P((int, char *[]));
+@@ -393,6 +400,62 @@ zcfgRet_t pppdMsgSend(uint32_t msgType,
+ 
+ 	return ret;
+ }
++
++void save_ppp_status(int ppp_status) {
++    char fileName[64] = {0};
++    char pppStatusStr[33] = {0};
++    FILE *fp = NULL;
++
++    if (ppp_status != pre_status) {
++        // info("%s : [%s] change status from %d to %d", __func__, linkname, pre_status, ppp_status);
++        pre_status = ppp_status;
++
++        switch (ppp_status) {
++            case EXIT_OK:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_NONE", sizeof(pppStatusStr));
++                break;
++            case EXIT_FATAL_ERROR:
++            case EXIT_NEGOTIATION_FAILED:
++            case EXIT_OPEN_FAILED:
++            case EXIT_INIT_FAILED:
++            case EXIT_PTYCMD_FAILED:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_FORCED_DISCONNECT", sizeof(pppStatusStr));
++                break;
++            case EXIT_PEER_AUTH_FAILED:
++            case EXIT_AUTH_TOPEER_FAILED:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_AUTHENTICATION_FAILURE", sizeof(pppStatusStr));
++                break;
++            case EXIT_USER_REQUEST:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_USER_DISCONNECT", sizeof(pppStatusStr));
++                break;
++            case EXIT_HANGUP:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_ISP_DISCONNECT", sizeof(pppStatusStr));
++                break;
++            case EXIT_PEER_DEAD:
++            case EXIT_CONNECT_FAILED:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_NO_CARRIER", sizeof(pppStatusStr));
++                break;
++            case EXIT_IDLE_TIMEOUT:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_IDLE_DISCONNECT", sizeof(pppStatusStr));
++                break;
++            case EXIT_CONNECT_TIME:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_ISP_TIME_OUT", sizeof(pppStatusStr));
++                break;
++            case EXIT_TRAFFIC_LIMIT:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_SERVER_OUT_OF_RESOURCES", sizeof(pppStatusStr));
++                break;
++            default:
++                ZOS_STRNCPY(pppStatusStr, "ERROR_UNKNOWN", sizeof(pppStatusStr));
++                break;
++        }
++
++        zos_snprintf(fileName, sizeof(fileName), "/var/run/%s.status", linkname);
++        if ((fp = ZOS_FOPEN(fileName, "w")) != NULL) {
++            fputs(pppStatusStr, fp);
++            ZOS_FCLOSE(fp);
++        }
++    }
++}
+ #endif
+ 
+ #ifdef ZYXEL_FAKE_IP_169_254_X_X
+@@ -715,7 +778,7 @@ main(argc, argv)
+ 
+ /* __ZyXEL__, Albert, 20150416, Web redirect   */
+ #if defined(ZyXEL_WEB_REDIRECT) || defined(ABUU_CUSTOMIZATION)
+-
++        save_ppp_status(status);
+         switch(status){
+              case EXIT_PEER_AUTH_FAILED:
+              case EXIT_CNID_AUTH_FAILED:
+@@ -839,6 +902,7 @@ handle_events()
+ 	open_ccp_flag = 1;
+ 	got_sigusr2 = 0;
+     }
++    save_ppp_status(status);
+ }
+ 
+ /*
+@@ -1194,6 +1258,7 @@ get_input()
+ 	notice("Modem hangup");
+ 	hungup = 1;
+ 	status = EXIT_HANGUP;
++    save_ppp_status(status);
+ 	lcp_lowerdown(0);	/* serial link is no longer available */
+ 	link_terminated(0);
+ 	return;
+Index: ppp-2.4.3/pppd/pppd.h
+===================================================================
+--- ppp-2.4.3.orig/pppd/pppd.h
++++ ppp-2.4.3/pppd/pppd.h
+@@ -526,6 +526,9 @@ void remove_pidfiles __P((void));
+ void lock_db __P((void));
+ void unlock_db __P((void));
+ 
++//Zyxel, save ppp status
++void save_ppp_status __P((int));
++
+ /* Procedures exported from tty.c. */
+ void tty_init __P((void));
+ 
+Index: ppp-2.4.3/pppd/tty.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/tty.c
++++ ppp-2.4.3/pppd/tty.c
+@@ -160,6 +160,7 @@ extern int tty_dev;		/* if it is a tty d
+ 
+ /* XXX */
+ extern int privopen;		/* don't lock, open device as root */
++extern void save_ppp_status __P((int));
+ 
+ u_int32_t xmit_accm[8];		/* extended transmit ACCM */
+ 
+@@ -587,6 +588,7 @@ int connect_tty()
+ 			if (err != EINTR) {
+ 				error("Failed to open %s: %m", devnam);
+ 				status = EXIT_OPEN_FAILED;
++                save_ppp_status(status);
+ 				sleep(5); // For Telkom unplug dongle will make the console print ERROR message insanely
+ 			}
+ 			if (!persist || err != EINTR)
+@@ -631,6 +633,7 @@ int connect_tty()
+ 	 * start up the character shunt now.
+ 	 */
+ 	status = EXIT_PTYCMD_FAILED;
++    save_ppp_status(status);
+ 	if (ptycommand != NULL) {
+ 		if (record_file != NULL) {
+ 			int ipipe[2], opipe[2], ok;
+@@ -697,6 +700,7 @@ int connect_tty()
+ 			if (device_script(initializer, ttyfd, ttyfd, 0) < 0) {
+ 				error("Initializer script failed");
+ 				status = EXIT_INIT_FAILED;
++                save_ppp_status(status);
+ 				goto errret;
+ 			}
+ 			if (got_sigterm) {
+@@ -715,6 +719,7 @@ int connect_tty()
+ 				ttyfd = -1;
+ #endif
+ 				status = EXIT_CONNECT_FAILED;
++                save_ppp_status(status);
+ 				goto errret;
+ 			}
+ #if 1  /* ZyXEL fix tty lock issue. work around*/
+@@ -745,6 +750,7 @@ int connect_tty()
+ 			if (errno != EINTR) {
+ 				error("Failed to reopen %s: %m", devnam);
+ 				status = EXIT_OPEN_FAILED;
++                save_ppp_status(status);
+ 			}
+ 			if (!persist || errno != EINTR || hungup || got_sigterm)
+ 				goto errret;

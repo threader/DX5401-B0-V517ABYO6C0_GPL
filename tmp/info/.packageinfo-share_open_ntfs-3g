@@ -1,0 +1,25 @@
+Source-Makefile: package/share_open/ntfs-3g/Makefile
+Package: ntfs-3g
+Submenu: Filesystem
+Version: 2021.8.22-2-fuseint
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread +libpthread
+Menu-Depends: 
+Provides: 
+Section: utils
+Category: Utilities
+Title: Stable Read/Write NTFS Driver
+Maintainer: Ted Hess <thess@kitschensync.net>
+Source: ntfs-3g_ntfsprogs-2021.8.22.tgz
+Type: ipkg
+Description: 	Ntfs-3g is a NTFS driver, which can create, remove, rename,
+	move files, directories, hard links, and streams. It can read
+	and write files, including streams and sparse files. It can
+	handle special files like symbolic links, devices, and FIFOs.
+	Moreover it can also read transparently compressed files.
+Ted Hess <thess@kitschensync.net>
+@@
+Config:
+    source "package/share_open/ntfs-3g/Config.in"
+@@
+
+

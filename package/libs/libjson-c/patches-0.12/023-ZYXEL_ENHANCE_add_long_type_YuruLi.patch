@@ -1,0 +1,26 @@
+Index: json-c-0.12/json_object.c
+===================================================================
+--- json-c-0.12.orig/json_object.c
++++ json-c-0.12/json_object.c
+@@ -250,6 +250,7 @@ void json_object_set_serializer(json_obj
+ 		case json_type_uint16:
+ 		case json_type_uint8:
+ 		case json_type_ulong:
++		case json_type_long:
+ 		case json_type_int:
+ 			jso->_to_json_string = &json_object_int_to_json_string;
+ 			break;
+Index: json-c-0.12/json_object.h
+===================================================================
+--- json-c-0.12.orig/json_object.h
++++ json-c-0.12/json_object.h
+@@ -115,7 +115,8 @@ typedef enum json_type {
+   json_type_time,
+   json_type_base64,
+   json_type_hex,
+-  json_type_ulong
++  json_type_ulong,
++  json_type_long
+ } json_type;
+ 
+ /* reference counting functions */

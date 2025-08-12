@@ -1,0 +1,172 @@
+Index: dnsmasq-2.85/src/dhcp.c
+===================================================================
+--- dnsmasq-2.85.orig/src/dhcp.c
++++ dnsmasq-2.85/src/dhcp.c
+@@ -718,7 +718,7 @@ config_find_by_address (struct dhcp_conf
+ #ifdef ZYXEL_PATCH
+ struct ping_result *
+ do_icmp_ping (time_t now, struct in_addr addr, unsigned int hash,
+-              int loopback, struct dhcp_netid *netids)
++              int loopback, char *iface_name)
+ #else
+ struct ping_result *
+ do_icmp_ping (time_t now, struct in_addr addr, unsigned int hash,
+@@ -758,7 +758,7 @@ do_icmp_ping (time_t now, struct in_addr
+ #ifdef ZYXEL_PATCH
+   else if(option_bool(OPT_NO_PING) && option_bool(OPT_ARPING))
+   {
+-    if(arp_ping(addr, netids->net)){
++    if(arp_ping(addr, iface_name)){
+       return NULL;
+     }
+     else
+@@ -809,11 +809,17 @@ do_icmp_ping (time_t now, struct in_addr
+     return victim;
+   }
+ }
+-
++#ifdef ZYXEL_PATCH
++int
++address_allocate (struct dhcp_context *context,
++                  struct in_addr *addrp, unsigned char *hwaddr, int hw_len,
++                  struct dhcp_netid *netids, time_t now, int loopback, char *iface_name)
++#else
+ int
+ address_allocate (struct dhcp_context *context,
+                   struct in_addr *addrp, unsigned char *hwaddr, int hw_len,
+                   struct dhcp_netid *netids, time_t now, int loopback)
++#endif
+ {
+   /* Find a free address: exclude anything in use and anything allocated to
+      a particular hwaddr/clientid/hostname in our configuration.
+@@ -881,7 +887,7 @@ address_allocate (struct dhcp_context *c
+             else {
+               struct ping_result *r;
+ #ifdef ZYXEL_PATCH
+-              if ((r = do_icmp_ping (now, addr, j, loopback, netids)))
++              if ((r = do_icmp_ping (now, addr, j, loopback, iface_name)))
+ #else
+               if ((r = do_icmp_ping (now, addr, j, loopback)))
+ #endif 
+Index: dnsmasq-2.85/src/dnsmasq.c
+===================================================================
+--- dnsmasq-2.85.orig/src/dnsmasq.c
++++ dnsmasq-2.85/src/dnsmasq.c
+@@ -2054,7 +2054,7 @@ icmp_ping (struct in_addr addr)
+ }
+ 
+ #ifdef ZYXEL_PATCH
+-int get_iface_info(const char *net, int *ifindex, struct sockaddr_in *ipaddr, unsigned char *mac, size_t mac_len)
++int get_iface_info(char *net, int *ifindex, struct sockaddr_in *ipaddr, unsigned char *mac, size_t mac_len)
+ {
+   int fd = 0, ret = 0;
+   struct ifreq ifr;
+@@ -2098,7 +2098,7 @@ int get_iface_info(const char *net, int
+   return ret;
+ }
+ 
+-int arp_ping(struct in_addr addr, const char *net)
++int arp_ping(struct in_addr addr, char *iface_name)
+ {
+   unsigned char send_buf[ETH_ZLEN] = {0};
+   unsigned char recv_buf[ETH_ZLEN] = {0};
+@@ -2119,7 +2119,7 @@ int arp_ping(struct in_addr addr, const
+   struct timespec start, end, temp;
+   double timediff = 0;
+ 
+-  if (net == NULL)
++  if (iface_name == NULL)
+   {
+       my_syslog(MS_DHCP | LOG_WARNING, "%s Interface name is null", __func__);
+       return -1;
+@@ -2138,7 +2138,7 @@ int arp_ping(struct in_addr addr, const
+   memset(arp_req->target_mac, 0x00, sizeof(arp_req->target_mac));
+   memcpy(arp_req->target_ip, &addr, sizeof(arp_req->target_ip));
+ 
+-  snprintf(iface, sizeof(iface), "%s", net);
++  snprintf(iface, sizeof(iface), "%s", iface_name);
+   if (get_iface_info(iface, &ifindex, &iface_ipaddr, mac, sizeof(mac)) != 0)
+   {
+       my_syslog(MS_DHCP | LOG_WARNING, "%s Fail to get interface information", __func__);
+Index: dnsmasq-2.85/src/dnsmasq.h
+===================================================================
+--- dnsmasq-2.85.orig/src/dnsmasq.h
++++ dnsmasq-2.85/src/dnsmasq.h
+@@ -1603,15 +1603,19 @@ die (char *message, char *arg1, int exit
+                                           struct dhcp_netid *netids);
+ #ifdef ZYXEL_PATCH
+      struct ping_result *do_icmp_ping (time_t now, struct in_addr addr,
+-                                       unsigned int hash, int loopback, struct dhcp_netid *netids);
++                                       unsigned int hash, int loopback, char *iface_name);
++     int address_allocate (struct dhcp_context *context,
++                           struct in_addr *addrp, unsigned char *hwaddr,
++                           int hw_len, struct dhcp_netid *netids, time_t now,
++                           int loopback, char *iface_name);
+ #else
+      struct ping_result *do_icmp_ping (time_t now, struct in_addr addr,
+                                        unsigned int hash, int loopback);
+-#endif
+      int address_allocate (struct dhcp_context *context,
+                            struct in_addr *addrp, unsigned char *hwaddr,
+                            int hw_len, struct dhcp_netid *netids, time_t now,
+                            int loopback);
++#endif
+      void dhcp_read_ethers (void);
+      struct dhcp_config *config_find_by_address (struct dhcp_config *configs,
+                                                  struct in_addr addr);
+@@ -1695,8 +1699,8 @@ die (char *message, char *arg1, int exit
+      int delay_dhcp (time_t start, int sec, int fd, uint32_t addr,
+                      unsigned short id);
+ #ifdef ZYXEL_PATCH
+-     int get_iface_info(const char *net, int *ifindex, struct sockaddr_in *ipaddr, unsigned char *mac, size_t mac_len);
+-     int arp_ping(struct in_addr addr, const char *net);
++     int get_iface_info(char *net, int *ifindex, struct sockaddr_in *ipaddr, unsigned char *mac, size_t mac_len);
++     int arp_ping(struct in_addr addr, char *iface_name);
+ #endif
+ #endif
+      void queue_event (int event);
+Index: dnsmasq-2.85/src/rfc2131.c
+===================================================================
+--- dnsmasq-2.85.orig/src/rfc2131.c
++++ dnsmasq-2.85/src/rfc2131.c
+@@ -791,9 +791,15 @@ dhcp_reply (struct dhcp_context *context
+             lease_prune (lease, now);
+             lease = NULL;
+           }
++#ifdef ZYXEL_PATCH
++          if (!address_allocate
++              (context, &mess->yiaddr, mess->chaddr, mess->hlen, tagif_netid,
++               now, loopback, iface_name))
++#else
+           if (!address_allocate
+               (context, &mess->yiaddr, mess->chaddr, mess->hlen, tagif_netid,
+                now, loopback))
++#endif
+             message = _("no address available");
+         }
+         else
+@@ -1364,7 +1370,7 @@ dhcp_reply (struct dhcp_context *context
+       else if (opt && address_available (context, addr, tagif_netid)
+                && !lease_find_by_addr (addr)
+                && !config_find_by_address (daemon->dhcp_conf, addr)
+-               && do_icmp_ping (now, addr, 0, loopback, tagif_netid))
++               && do_icmp_ping (now, addr, 0, loopback, iface_name))
+ #else
+       else if (opt && address_available (context, addr, tagif_netid)
+                && !lease_find_by_addr (addr)
+@@ -1374,10 +1380,11 @@ dhcp_reply (struct dhcp_context *context
+         mess->yiaddr = addr;
+       else if (emac_len == 0)
+         message = _("no unique-id");
+-      else
+-        if (!address_allocate
+-            (context, &mess->yiaddr, emac, emac_len, tagif_netid, now,
+-             loopback))
++#ifdef ZYXEL_PATCH
++      else if (!address_allocate(context, &mess->yiaddr, emac, emac_len, tagif_netid, now, loopback, iface_name))
++#else
++      else if (!address_allocate(context, &mess->yiaddr, emac, emac_len, tagif_netid, now, loopback))
++#endif
+         message = _("no address available");
+     }
+ 

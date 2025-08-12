@@ -1,0 +1,18 @@
+Source-Makefile: package/libs/clinkc/Makefile
+Package: clinkc
+Version: 2.4-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread +libopenssl +libuuid +libzcfg_fe_rdm_access +libzyutil +expat:expat +libexpat:libexpat +base-files-prebuild
+Menu-Depends: 
+Provides: 
+Build-Depends: PACKAGE_expat:expat PACKAGE_libexpat:expat
+Section: libs
+Category: Libraries
+Title: HTTP general library
+Maintainer: 
+Source: clinkc-2.4.tar.gz
+Type: ipkg
+Description: 	CyberLink for C is a development package for UPnP??developers
+
+@@
+
+

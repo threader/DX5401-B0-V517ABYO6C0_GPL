@@ -1,0 +1,30 @@
+Source-Makefile: package/syslog-ng/Makefile
+Package: syslog-ng
+Version: 1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread +libpcre +glib2 +libopenssl +libpthread +librt +zlib +libdbi ZYXEL_OPENWRT_14:libjson !ZYXEL_OPENWRT_14:libjson-c +libcurl +libuuid +SYSLOGNG_LOGROTATE:logrotate
+Menu-Depends: 
+Provides: 
+Section: admin
+Category: Administration
+Title: A powerful syslog daemon
+Maintainer: 
+Source: syslog-ng_.tar.gz
+Type: ipkg
+Description:   syslog-ng reads and logs messages to the system console, log
+  files, other machines and/or users as specified by its
+  configuration file.
+https://www.syslog-ng.com/products/open-source-log-management/
+
+@@
+Config:
+	select PACKAGE_libzcfg_msg if PACKAGE_zcfg
+	select PACKAGE_libzcmd_tool if PACKAGE_zcfg
+	select PACKAGE_libjson if PACKAGE_zcfg
+	select PACKAGE_libzcfg_fe_rdm_access if PACKAGE_zcfg
+	select PACKAGE_libzcfg_fe_rdm_struct if PACKAGE_zcfg
+	select PACKAGE_libzcfg_fe_dal if PACKAGE_zcfg
+
+source "package/syslog-ng/Config.in"
+@@
+
+

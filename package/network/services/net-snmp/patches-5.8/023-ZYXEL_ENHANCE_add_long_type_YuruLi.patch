@@ -1,0 +1,31 @@
+Index: net-snmp-5.8/agent/mibgroup/ZYXEL-PRESTIGE-MIB/zylib.c
+===================================================================
+--- net-snmp-5.8.orig/agent/mibgroup/ZYXEL-PRESTIGE-MIB/zylib.c
++++ net-snmp-5.8/agent/mibgroup/ZYXEL-PRESTIGE-MIB/zylib.c
+@@ -249,7 +249,7 @@ int parseStr2Val(const char *buf, const
+ 			size = sizeof(u_int8); 
+ 			val = (u_char *) malloc(size);
+ 			
+-			if(type == json_type_int || type == json_type_uint8 || type == json_type_ulong
++			if(type == json_type_int || type == json_type_uint8 || type == json_type_ulong || type == json_type_long
+ 					|| type == json_type_uint16 || type == json_type_uint32 || type == json_type_boolean){
+ 				i = atoi(buf);
+ 				if(i == 1 || i ==0)
+@@ -276,7 +276,7 @@ int parseStr2Val(const char *buf, const
+ 			if(type == json_type_int){ size = 4; val = (u_char *) malloc(size); *((u_int16*)val) = atoi(buf);}
+ 			else if(type == json_type_uint8 || type == json_type_boolean){ size = 1; val = (u_char *) malloc(size); *((u_int8*)val) = atoi(buf);}
+ 			else if(type == json_type_uint16){ size = 2; val = (u_char *) malloc(size); *((u_int16*)val) = atoi(buf);}
+-			else if(type == json_type_uint32 || type == json_type_ulong){ size = 4; val = (u_char *) malloc(size); *((u_int32*)val) = atoi(buf);}
++			else if(type == json_type_uint32 || type == json_type_ulong || type == json_type_long){ size = 4; val = (u_char *) malloc(size); *((u_int32*)val) = atoi(buf);}
+ 			else {size = -1; break;}
+ 
+ 			snmp_set_var_typed_value(var, varType, (u_char *)val, size);
+@@ -299,7 +299,7 @@ int parseStr2Val(const char *buf, const
+ 				ZYSNMP_DEBUG("%s, TimeTicks: %d, size: %d\n", buf, *((time_t*)val), size);
+ 				break;
+ 			}
+-			else if(type == json_type_int || type == json_type_uint8 || type == json_type_ulong
++			else if(type == json_type_int || type == json_type_uint8 || type == json_type_ulong || type == json_type_long
+ 					|| type == json_type_uint16 || type == json_type_uint32){
+ 				size = sizeof(time_t);
+ 				val = (u_char*) malloc(size);

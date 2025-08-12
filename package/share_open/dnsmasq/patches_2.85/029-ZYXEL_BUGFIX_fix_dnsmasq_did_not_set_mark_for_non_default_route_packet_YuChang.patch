@@ -1,0 +1,16 @@
+Index: dnsmasq-2.85/src/forward.c
+===================================================================
+--- dnsmasq-2.85.orig/src/forward.c
++++ dnsmasq-2.85/src/forward.c
+@@ -2406,6 +2406,11 @@ allocate_rfd (struct randfd_list **fdlp,
+         rfd->serv = serv;
+         rfd->fd = fd;
+         rfd->refcount = 1;
++#ifdef ZYXEL_PATCH
++       if (serv->sock_mark != 0) {
++           setsockopt(rfd->fd, SOL_SOCKET, SO_MARK, &(serv->sock_mark), sizeof(serv->sock_mark));
++        }
++#endif
+       }
+       break;
+     }

@@ -1,0 +1,50 @@
+Index: wireless_tools.29/iwlib.c
+===================================================================
+--- wireless_tools.29.orig/iwlib.c
++++ wireless_tools.29/iwlib.c
+@@ -1140,28 +1140,28 @@ iw_print_bitrate(char *	buffer,
+ 		 int	buflen,
+ 		 int	bitrate)
+ {
+-  double	rate = bitrate;
++  double	rate = (unsigned long)bitrate;
+   char		scale;
+   int		divisor;
+ 
+   if(rate >= GIGA)
+-    {
+-      scale = 'G';
+-      divisor = GIGA;
+-    }
++  {
++    scale = 'G';
++    divisor = GIGA;
++  }
+   else
+-    {
+-      if(rate >= MEGA)
+-	{
+-	  scale = 'M';
+-	  divisor = MEGA;
+-	}
+-      else
+-	{
+-	  scale = 'k';
+-	  divisor = KILO;
+-	}
+-    }
++  {
++    if(rate >= MEGA)
++	  {
++	    scale = 'M';
++	    divisor = MEGA;
++	  }
++    else
++	  {
++	    scale = 'k';
++	    divisor = KILO;
++	  }
++  }
+   snprintf(buffer, buflen, "%g %cb/s", rate / divisor, scale);
+ }
+ 

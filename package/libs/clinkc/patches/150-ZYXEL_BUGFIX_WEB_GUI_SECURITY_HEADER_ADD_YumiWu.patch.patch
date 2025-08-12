@@ -1,0 +1,87 @@
+diff -ruN before/clinkc/include/cybergarage/http/chttp.h after/clinkc/include/cybergarage/http/chttp.h
+--- before/include/cybergarage/http/chttp.h	2023-03-23 16:32:05.043822600 +0800
++++ after/include/cybergarage/http/chttp.h	2023-03-23 16:40:36.836625626 +0800
+@@ -159,6 +159,11 @@
+ #define CG_HTTP_CSP "Content-Security-Policy"
+ #define CG_HTTP_CSP_SELF "frame-ancestors \'self\'"
+ #define CG_HTTP_CSP_NONE "frame-ancestors \'none\'"
++
++/*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
++/*Our project's web needs to set " script-src 'self' 'unsafe-eval' 'unsafe-inline' ", or GUI cannot diaplay display normally!!!*/
++#define CG_HTTP_CSP_CONTEXT "frame-ancestors \'self\'; script-src \'self\' \'unsafe-eval\' \'unsafe-inline\'; object-src \'self\'"
++
+ #ifdef ZYXEL_SUPPORT_NESSUS
+ #define CG_HTTP_HSTS "Strict-Transport-Security"
+ #define CG_HTTP_HSTS_CONTEXT "max-age=31536000; includeSubDomains"
+@@ -180,6 +185,11 @@
+ */
+ //#define CG_HTTP_XSS_PROTECTION_1_REPORTING_URI "1; report=<reporting-uri>"
+ 
++/*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
++#define CG_HTTP_REFERRER_POLICY "Referrer-Policy"
++#define CG_HTTP_REFERRER_POLICY_NO_REFERRER "no-referrer"
++#define CG_HTTP_RERMISSION_POLICY "permissions-policy"
++#define CG_HTTP_RERMISSION_POLICY_FULLSCREEN_NONE "fullscreen \'none\'"
+ 
+ /**** SOAP Extention ****/
+ #define CG_HTTP_SOAP_ACTION "SOAPACTION"
+diff -ruN before/clinkc/src/cybergarage/http/chttp_request.c after/clinkc/src/cybergarage/http/chttp_request.c
+--- before/src/cybergarage/http/chttp_request.c	2023-03-23 16:32:05.039822700 +0800
++++ after/src/cybergarage/http/chttp_request.c	2023-03-23 16:34:45.760683500 +0800
+@@ -957,7 +957,14 @@
+ 	cg_http_response_setdate(httpRes, cg_http_getdate(cg_getcurrentsystemtime(), httpDate, sizeof(httpDate)));
+ 	//prevent ClickJacking attack
+ 	cg_http_response_setheadervalue(httpRes, CG_HTTP_XFRAME, CG_HTTP_XFRAME_SAMEORIGIN);
++
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++/*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
++	cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_CONTEXT);
++#else
+ 	cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_SELF);
++#endif
++
+ #ifdef ZYXEL_SUPPORT_NESSUS
+ 	cg_http_response_setheadervalue(httpRes, CG_HTTP_HSTS, CG_HTTP_HSTS_CONTEXT);
+ #endif
+@@ -966,6 +973,12 @@
+ 	//provide protections for users of older web browsers that don't yet support CSP.
+ 	cg_http_response_setheadervalue(httpRes, CG_HTTP_XSS_PROTECTION, CG_HTTP_XSS_PROTECTION_1_BLOCK);
+ 
++/*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++		cg_http_response_setheadervalue(httpRes, CG_HTTP_REFERRER_POLICY, CG_HTTP_REFERRER_POLICY_NO_REFERRER);
++		cg_http_response_setheadervalue(httpRes, CG_HTTP_RERMISSION_POLICY, CG_HTTP_RERMISSION_POLICY_FULLSCREEN_NONE);
++#endif
++
+ 	version = cg_http_response_getversion(httpRes);
+ 	statusCode = cg_http_response_getstatuscode(httpRes);	
+ 	reasonPhrase = cg_http_response_getreasonphrase(httpRes);
+@@ -1026,7 +1039,14 @@
+ 		cg_http_response_setdate(httpRes, cg_http_getdate(cg_getcurrentsystemtime(), httpDate, sizeof(httpDate)));
+ 		//prevent ClickJacking attack
+ 		cg_http_response_setheadervalue(httpRes, CG_HTTP_XFRAME, CG_HTTP_XFRAME_SAMEORIGIN);
+-		cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_SELF);
++
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++/*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
++	cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_CONTEXT);
++#else
++	cg_http_response_setheadervalue(httpRes, CG_HTTP_CSP, CG_HTTP_CSP_SELF);
++#endif
++
+ #ifdef ZYXEL_SUPPORT_NESSUS
+ 		cg_http_response_setheadervalue(httpRes, CG_HTTP_HSTS, CG_HTTP_HSTS_CONTEXT);
+ #endif
+@@ -1035,6 +1055,12 @@
+ 		//provide protections for users of older web browsers that don't yet support CSP.
+ 		cg_http_response_setheadervalue(httpRes, CG_HTTP_XSS_PROTECTION, CG_HTTP_XSS_PROTECTION_1_BLOCK);
+ 
++/*EX5601-T0 BlackCat report. They suggest to set this header & value. Yumi 20230322 redmine ID #179687*/
++#ifdef ZYXEL_WEB_GUI_SUPPORT_SECURITY_HEADERS
++		cg_http_response_setheadervalue(httpRes, CG_HTTP_REFERRER_POLICY, CG_HTTP_REFERRER_POLICY_NO_REFERRER);
++		cg_http_response_setheadervalue(httpRes, CG_HTTP_RERMISSION_POLICY, CG_HTTP_RERMISSION_POLICY_FULLSCREEN_NONE);
++#endif
++
+ 		version = cg_http_response_getversion(httpRes);
+ 		statusCode = cg_http_response_getstatuscode(httpRes);	
+ 		reasonPhrase = cg_http_response_getreasonphrase(httpRes);

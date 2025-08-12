@@ -1,0 +1,52 @@
+--- a/libc/inet/resolv.c.orig	2023-05-19 14:24:22.138192993 +0800
++++ b/libc/inet/resolv.c	2023-05-19 14:24:38.302198835 +0800
+@@ -1215,6 +1215,8 @@
+ }
+ 
+ 
++static int g_urand_fd = -1;
++
+ uint16_t dnsrand_next(int urand_fd, int def_value) {
+ 	if (urand_fd == -1) return def_value;
+ 	uint16_t val;
+@@ -1223,7 +1225,12 @@
+ }
+ 
+ int dnsrand_setup(int *urand_fd, int def_value) {
+-	*urand_fd = open("/dev/urandom", O_RDONLY);
++	int local_fd = *urand_fd;
++	if (local_fd == -1)
++	{	
++		*urand_fd = open("/dev/urandom", O_RDONLY);
++	}
++
+ 	if (*urand_fd == -1) return def_value;
+ 	return dnsrand_next(*urand_fd, def_value);
+ }
+@@ -1253,7 +1260,7 @@
+ 	/* Protected by __resolv_lock: */
+ 	static int last_ns_num = 0;
+ 	static uint16_t last_id = 1;
+-	static int urand_fd = -1;
++	//static int urand_fd = -1;
+ 
+ 	int i, j, fd, rc;
+ 	int packet_len;
+@@ -1322,7 +1329,7 @@
+ 		}
+ 		/* first time? pick starting server etc */
+ 		if (local_ns_num < 0) {
+-			local_id = dnsrand_setup(&urand_fd, last_id);
++			local_id = dnsrand_setup(&g_urand_fd, last_id);
+ /*TODO: implement /etc/resolv.conf's "options rotate"
+  (a.k.a. RES_ROTATE bit in _res.options)
+ 			local_ns_num = 0;
+@@ -1333,7 +1340,7 @@
+ 		retries_left--;
+ 		if (local_ns_num >= __nameservers)
+ 			local_ns_num = 0;
+-		local_id = dnsrand_next(urand_fd, local_id++);
++		local_id = dnsrand_next(g_urand_fd, local_id++);
+ 		local_id &= 0xffff;
+ 		DPRINTF("uClibc:DBUG:local_id:0x%hx\n", local_id);
+ 		/* write new values back while still under lock */

@@ -1,0 +1,13 @@
+Index: miniupnpd-2.3.1/configure
+===================================================================
+--- miniupnpd-2.3.1.orig/configure
++++ miniupnpd-2.3.1/configure
+@@ -610,7 +610,7 @@ if [ "$FW" = "iptables" ] || [ "$FW" = "
+ 			echo "CFLAGS += `${PKG_CONFIG} --cflags libcap-ng`" >> config.mk
+ 			echo "LDLIBS += `${PKG_CONFIG} --libs-only-l libcap-ng`" >> config.mk
+ 			echo "LDFLAGS += `${PKG_CONFIG} --libs-only-L --libs-only-other libcap-ng`" >> config.mk
+-			echo "#define HAS_LIBCAP_NG" >> ${CONFIGFILE}
++			#echo "#define HAS_LIBCAP_NG" >> ${CONFIGFILE}
+ 		elif ${PKG_CONFIG} --exists libcap ; then
+ 			echo "detected libcap `${PKG_CONFIG} --modversion libcap`"
+ 			echo "CFLAGS += `${PKG_CONFIG} --cflags libcap`" >> config.mk

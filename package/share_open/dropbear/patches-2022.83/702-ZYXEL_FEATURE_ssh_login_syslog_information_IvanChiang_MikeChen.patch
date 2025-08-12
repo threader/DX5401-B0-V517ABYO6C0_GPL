@@ -1,0 +1,174 @@
+diff --git a/svr-auth.c b/svr-auth.c
+index 254920f..596a93d 100644
+--- a/svr-auth.c
++++ b/svr-auth.c
+@@ -35,6 +35,10 @@
+ #include "auth.h"
+ #include "runopts.h"
+ #include "dbrandom.h"
++#ifdef ZLD_APPS_ENABLE_CENTRALIZELOG /* Modified by ZyXEL */
++#include "log.h"
++#endif
++#include <syslog.h>
+ 
+ static int checkusername(const char *username, unsigned int userlen);
+ 
+@@ -98,6 +102,7 @@ void recv_msg_userauth_request() {
+ 	servicename = buf_getstring(ses.payload, &servicelen);
+ 	methodname = buf_getstring(ses.payload, &methodlen);
+ 
++    openlog("ssh", LOG_PID | LOG_CONS, LOG_USER);
+ 	/* only handle 'ssh-connection' currently */
+ 	if (servicelen != SSH_SERVICE_CONNECTION_LEN
+ 			&& (strncmp(servicename, SSH_SERVICE_CONNECTION,
+@@ -110,12 +115,43 @@ void recv_msg_userauth_request() {
+ 		dropbear_exit("unknown service in auth");
+ 	}
+ 
++    #if SSH_TAR_PIT
++    char *pp;
++    char *remoteaddr;
++    char peeripstring[NI_MAXHOST];
++
++    FILE *input;
++    char logfilename[100] = "/tmp/sshloginfaillog_";
++    int fail_cnt = 0;
++    time_t fail_time_1= 0;
++    time_t fail_time_2 = time(NULL);
++
++    remoteaddr=svr_ses.addrstring;
++    strlcpy(peeripstring, remoteaddr, (pp = strchr(remoteaddr, ':')) ? &pp[0] - &remoteaddr[0] + 1 : NI_MAXHOST);
++    strcat(logfilename, peeripstring);
++
++    input = fopen(logfilename, "r");
++    if(input){
++        fscanf(input, "%d %ld", &fail_cnt, &fail_time_1);
++        if((fail_time_2-fail_time_1) > TAR_PIT_TIME)
++            fail_cnt = 0;
++    }
++
++    if(fail_cnt>=MAX_FAIL_CNT)
++        goto out;
++    #endif
++
+ 	/* check username is good before continuing. 
+ 	 * the 'incrfail' varies depending on the auth method to
+ 	 * avoid giving away which users exist on the system through
+ 	 * the time delay. */
+ 	if (checkusername(username, userlen) == DROPBEAR_SUCCESS) {
+-		valid_user = 1;
++		#if SSH_TAR_PIT
++        char cmd[100];
++        sprintf(cmd, "echo '%d %ld' > %s", ++fail_cnt, fail_time_2, logfilename);
++        system(cmd);
++        #endif
++        valid_user = 1;
+ 	}
+ 
+ 	/* user wants to know what methods are supported */
+@@ -234,6 +270,12 @@ static int checkusername(const char *username, unsigned int userlen) {
+ 	char* usershell = NULL;
+ 	uid_t uid;
+ 
++    char *sshaddr = NULL;
++#ifdef ZLD_APPS_ENABLE_CENTRALIZELOG /* Modified by ZyXEL */
++    char *pp;
++    char logStr[LOG_INFOSIZE], peeripstring[NI_MAXHOST];
++#endif
++
+ 	TRACE(("enter checkusername"))
+ 	if (userlen > MAX_USERNAME_LEN) {
+ 		return DROPBEAR_FAILURE;
+@@ -263,9 +305,17 @@ static int checkusername(const char *username, unsigned int userlen) {
+ 
+ 	/* check that user exists */
+ 	if (!ses.authstate.pw_name) {
++        sshaddr = svr_ses.addrstring;
++        syslog(LOG_INFO, "Account: User '%s' doesn't exist from the host(%s).",username,sshaddr);
+ 		TRACE(("leave checkusername: user '%s' doesn't exist", username))
+ 		dropbear_log(LOG_WARNING,
+ 				"Login attempt for nonexistent user");
++#ifdef ZLD_APPS_ENABLE_CENTRALIZELOG /* Modified by ZyXEL */
++        remoteaddr=svr_ses.addrstring;
++        strlcpy(peeripstring, remoteaddr, (pp = strchr(remoteaddr, ':')) ? &pp[0] - &remoteaddr[0] + 1 : NI_MAXHOST);
++        sprintf(logStr,"SSH Login Fail from IP:%s", peeripstring);
++        zySyslog(IDENT_REMOTE_MANAGEMENT, LOG_INFO, logStr);
++#endif
+ 		ses.authstate.checkusername_failed = 1;
+ 		return DROPBEAR_FAILURE;
+ 	}
+@@ -289,6 +339,15 @@ static int checkusername(const char *username, unsigned int userlen) {
+ 		return DROPBEAR_FAILURE;
+ 	}
+ 
++    /* check for an empty password */
++    if (ses.authstate.pw_passwd[0] == '\0') {
++        TRACE(("leave checkusername: empty pword"))
++        dropbear_log(LOG_WARNING, "user '%s' has blank password, rejected",
++                ses.authstate.pw_name);
++        send_msg_userauth_failure(0, 1);
++        return DROPBEAR_FAILURE;
++    }
++
+ 	/* check for login restricted to certain group if desired */
+ #ifdef HAVE_GETGROUPLIST
+ 	if (svr_opts.restrict_group) {
+diff --git a/svr-authpam.c b/svr-authpam.c
+index ec14632..6cd5fee 100644
+--- a/svr-authpam.c
++++ b/svr-authpam.c
+@@ -32,6 +32,7 @@
+ #include "auth.h"
+ #include "runopts.h"
+ 
++#include <syslog.h>
+ #if DROPBEAR_SVR_PAM_AUTH
+ 
+ #if defined(HAVE_SECURITY_PAM_APPL_H)
+@@ -196,6 +197,10 @@ void svr_auth_pam(int valid_user) {
+ 	int rc = PAM_SUCCESS;
+ 	unsigned char changepw;
+ 
++    char * username = NULL;
++    char *remoteaddr;
++    username = ses.authstate.username;
++    remoteaddr = svr_ses.addrstring;
+ 	/* check if client wants to change password */
+ 	changepw = buf_getbool(ses.payload);
+ 	if (changepw) {
+@@ -251,6 +256,7 @@ void svr_auth_pam(int valid_user) {
+ 	/* (void) pam_set_item(pamHandlep, PAM_FAIL_DELAY, (void*) pamDelayFunc); */
+ 
+ 	if ((rc = pam_authenticate(pamHandlep, 0)) != PAM_SUCCESS) {
++        syslog(LOG_INFO, "Account: Enter an invalid password for User '%s' from the host(%s).",username,remoteaddr);
+ 		dropbear_log(LOG_WARNING, "pam_authenticate() failed, rc=%d, %s", 
+ 				rc, pam_strerror(pamHandlep, rc));
+ 		dropbear_log(LOG_WARNING,
+@@ -281,6 +287,7 @@ void svr_auth_pam(int valid_user) {
+ 
+ 	if (svr_opts.multiauthmethod && (ses.authstate.authtypes & ~AUTH_TYPE_PASSWORD)) {
+ 			/* successful PAM password authentication, but extra auth required */
++            syslog(LOG_INFO, "Account: Extra auth required for User '%s' login from the host(%s).",username,remoteaddr);
+ 			dropbear_log(LOG_NOTICE,
+ 					"PAM password auth succeeded for '%s' from %s, extra auth required",
+ 					ses.authstate.pw_name,
+@@ -289,6 +296,7 @@ void svr_auth_pam(int valid_user) {
+ 			send_msg_userauth_failure(1, 0);  /* Send partial success */
+ 		} else {
+ 			/* successful authentication */
++            syslog(LOG_INFO, "Account: User '%s' login from the host(%s).",username,remoteaddr);
+ 			dropbear_log(LOG_NOTICE, "PAM password auth succeeded for '%s' from %s",
+ 				ses.authstate.pw_name,
+ 				svr_ses.addrstring);
+diff --git a/svr-authpasswd.c b/svr-authpasswd.c
+index fac3dc2..c366f9e 100644
+--- a/svr-authpasswd.c
++++ b/svr-authpasswd.c
+@@ -111,6 +111,7 @@ void svr_auth_password(int valid_user) {
+ 
+ 	/* check for empty password */
+ 	if (passwdcrypt[0] == '\0') {
++        syslog(LOG_INFO, "Account: Enter blank password for User '%s', rejected.",username);
+ 		dropbear_log(LOG_WARNING, "User '%s' has blank password, rejected",
+ 				ses.authstate.pw_name);
+ 		send_msg_userauth_failure(0, 1);

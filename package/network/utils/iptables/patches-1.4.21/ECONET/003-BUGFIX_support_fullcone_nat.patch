@@ -1,0 +1,75 @@
+Index: iptables-1.4.21/extensions/libipt_MASQUERADE.c
+===================================================================
+--- iptables-1.4.21.orig/extensions/libipt_MASQUERADE.c	2013-11-22 11:18:13.000000000 +0000
++++ iptables-1.4.21/extensions/libipt_MASQUERADE.c	2022-03-02 01:41:56.347697210 +0000
+@@ -11,6 +11,7 @@
+ enum {
+ 	O_TO_PORTS = 0,
+ 	O_RANDOM,
++	O_MODE,
+ };
+ 
+ static void MASQUERADE_help(void)
+@@ -20,12 +21,15 @@
+ " --to-ports <port>[-<port>]\n"
+ "				Port (range) to map to.\n"
+ " --random\n"
+-"				Randomize source port.\n");
++"				Randomize source port.\n"
++" --mode <fullcone|symmetric>\n"
++"				NAT mode.\n");
+ }
+ 
+ static const struct xt_option_entry MASQUERADE_opts[] = {
+ 	{.name = "to-ports", .id = O_TO_PORTS, .type = XTTYPE_STRING},
+ 	{.name = "random", .id = O_RANDOM, .type = XTTYPE_NONE},
++	{.name = "mode", .id = O_MODE, .type = XTTYPE_STRING},
+ 	XTOPT_TABLEEND,
+ };
+ 
+@@ -86,6 +90,9 @@
+ 	else
+ 		portok = 0;
+ 
++	/* Borrow this field as mode value. The default is symmetric */
++	mr->range[0].min_ip = 0;
++
+ 	xtables_option_parse(cb);
+ 	switch (cb->entry->id) {
+ 	case O_TO_PORTS:
+@@ -97,6 +104,15 @@
+ 	case O_RANDOM:
+ 		mr->range[0].flags |=  NF_NAT_RANGE_PROTO_RANDOM;
+ 		break;
++	case O_MODE:
++		if (strcasecmp(cb->arg, "fullcone") == 0)
++			mr->range[0].min_ip = 1;
++		else if (strcasecmp(cb->arg, "symmetric") == 0)
++			mr->range[0].min_ip = 0;
++		else
++			xtables_error(PARAMETER_PROBLEM,
++				   "Unknown mode %s", cb->arg);
++      break;
+ 	}
+ }
+ 
+@@ -116,6 +132,9 @@
+ 
+ 	if (r->flags & NF_NAT_RANGE_PROTO_RANDOM)
+ 		printf(" random");
++
++	if (r->min_ip == 1)
++		printf("mode: fullcone ");
+ }
+ 
+ static void
+@@ -132,6 +151,9 @@
+ 
+ 	if (r->flags & NF_NAT_RANGE_PROTO_RANDOM)
+ 		printf(" --random");
++
++	if (r->min_ip == 1)
++		printf("--mode fullcone ");
+ }
+ 
+ static struct xtables_target masquerade_tg_reg = {

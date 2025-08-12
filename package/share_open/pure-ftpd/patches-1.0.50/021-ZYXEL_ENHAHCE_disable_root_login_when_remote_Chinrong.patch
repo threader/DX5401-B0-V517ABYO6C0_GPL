@@ -1,0 +1,49 @@
+diff --git a/src/ftpd.c b/src/ftpd.c
+index 7dd7425..1899950 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -2181,6 +2181,11 @@ void dopass(char *password)
+ 	int cur_user_idx[2] = {-1};
+ 	int login_fail_cnt = 0; 
+ 	int last_login_time = 0;
++#ifdef ABUU_CUSTOMIZATION
++    bool autoDisableHighUser = false;
++    objIndex_t logCfgIid;
++    rdm_ZyLogCfg_t *logCfgObj = NULL;
++#endif
+ 
+ #if !defined(MINIMAL) && defined(HAVE_GETGROUPS) && defined(DISPLAY_GROUPS)
+     gid_t *groups = NULL;
+@@ -2264,6 +2269,13 @@ void dopass(char *password)
+ 		free(accountObj);
+ 	}
+ 	if (authGpPrivilege){
++#ifdef ABUU_CUSTOMIZATION
++        IID_INIT(logCfgIid);
++        if(zcfgFeObjStructGet(RDM_OID_ZY_LOG_CFG, &logCfgIid, (void **) &logCfgObj) == ZCFG_SUCCESS){
++            autoDisableHighUser = logCfgObj->AutoDisableHighUser;
++            zcfgFeObjStructFree(logCfgObj);
++        }
++#endif          
+ 		/*Authentication GP_Privilege*/
+ 		char logStr[128] = {0};
+ 		objIndex_t logGpObjIid;
+@@ -2277,6 +2289,9 @@ void dopass(char *password)
+ #ifdef ZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE				
+ 			|| strstr(accountObj->Privilege,"ftp")== NULL
+ #endif				
++#ifdef ABUU_CUSTOMIZATION
++            || (autoDisableHighUser == true && !strcmp("root", account))
++#endif	
+ 			){
+ 				snprintf(logStr, sizeof(logStr), "Account:'%s' FTP permission denied.", account);
+ 				puts(logStr);
+@@ -2608,6 +2623,8 @@ void docwd(const char *dir)
+ {
+     const char *where;
+     char buffer[PATH_MAX + 256U];
++    struct stat st;
++    int result = 0;
+ 
+     if (loggedin == 0) {
+         goto kaboom;

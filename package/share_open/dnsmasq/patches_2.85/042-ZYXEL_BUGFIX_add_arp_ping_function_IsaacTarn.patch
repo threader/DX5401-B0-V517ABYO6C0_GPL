@@ -1,0 +1,418 @@
+Index: dnsmasq-2.85/src/dhcp.c
+===================================================================
+--- dnsmasq-2.85.orig/src/dhcp.c
++++ dnsmasq-2.85/src/dhcp.c
+@@ -715,9 +715,15 @@ config_find_by_address (struct dhcp_conf
+    This wrapper handles a cache and load-limiting.
+    Return is NULL is address in use, or a pointer to a cache entry
+    recording that it isn't. */
++#ifdef ZYXEL_PATCH
++struct ping_result *
++do_icmp_ping (time_t now, struct in_addr addr, unsigned int hash,
++              int loopback, struct dhcp_netid *netids)
++#else
+ struct ping_result *
+ do_icmp_ping (time_t now, struct in_addr addr, unsigned int hash,
+               int loopback)
++#endif
+ {
+   static struct ping_result dummy;
+   struct ping_result *r, *victim = NULL;
+@@ -738,16 +744,53 @@ do_icmp_ping (time_t now, struct in_addr
+       if (r->addr.s_addr == addr.s_addr)
+         return r;
+     }
+-
++#ifdef ZYXEL_PATCH
++  if ((count >= max) || (option_bool(OPT_NO_PING) && !option_bool(OPT_ARPING)) || loopback)
++#else
+   /* didn't find cached entry */
+-  if ((count >= max) || option_bool (OPT_NO_PING) || loopback) {
++  if ((count >= max) || option_bool(OPT_NO_PING) || loopback)
++#endif 
++  {
+     /* overloaded, or configured not to check, loopback interface, return "not in use" */
+     dummy.hash = hash;
+     return &dummy;
+   }
+-  else if (icmp_ping (addr))
++#ifdef ZYXEL_PATCH
++  else if(option_bool(OPT_NO_PING) && option_bool(OPT_ARPING))
++  {
++    if(arp_ping(addr, netids->net)){
++      return NULL;
++    }
++    else
++    {
++      /* at this point victim may hold an expired record */
++      if (!victim) 
++      {
++        if ((victim = whine_malloc(sizeof(struct ping_result)))) 
++        {
++          victim->next = daemon->ping_results;
++          daemon->ping_results = victim;
++        }
++      }
++
++      /* record that this address is OK for 30s
++       without more ping checks */
++      if (victim) 
++      {
++        victim->addr = addr;
++        victim->time = now;
++        victim->hash = hash;
++      }
++      return victim;
++    }
++  }
++#endif
++  else if (icmp_ping(addr))
++  {
+     return NULL;                /* address in use. */
+-  else {
++  }
++  else 
++  {
+     /* at this point victim may hold an expired record */
+     if (!victim) {
+       if ((victim = whine_malloc (sizeof (struct ping_result)))) {
+@@ -837,8 +880,12 @@ address_allocate (struct dhcp_context *c
+               c->addr_epoch--;
+             else {
+               struct ping_result *r;
+-
+-              if ((r = do_icmp_ping (now, addr, j, loopback))) {
++#ifdef ZYXEL_PATCH
++              if ((r = do_icmp_ping (now, addr, j, loopback, netids)))
++#else
++              if ((r = do_icmp_ping (now, addr, j, loopback)))
++#endif 
++              {
+                 /* consec-ip mode: we offered this address for another client
+                    (different hash) recently, don't offer it to this one. */
+                 if (!option_bool (OPT_CONSEC_ADDR) || r->hash == j) {
+Index: dnsmasq-2.85/src/dnsmasq.c
+===================================================================
+--- dnsmasq-2.85.orig/src/dnsmasq.c
++++ dnsmasq-2.85/src/dnsmasq.c
+@@ -321,7 +321,11 @@ main (int argc, char **argv)
+   if (daemon->dhcp || daemon->relay4) {
+     dhcp_init ();
+ #ifdef HAVE_LINUX_NETWORK
++#ifdef ZYXEL_PATCH
++    if (!option_bool (OPT_NO_PING) || (option_bool(OPT_NO_PING) && option_bool(OPT_ARPING)))
++#else
+     if (!option_bool (OPT_NO_PING))
++#endif
+       need_cap_net_raw = 1;
+     need_cap_net_admin = 1;
+ #endif
+@@ -2047,6 +2051,173 @@ icmp_ping (struct in_addr addr)
+   return gotreply;
+ }
+ 
++#ifdef ZYXEL_PATCH
++int get_iface_info(const char *net, int *ifindex, struct sockaddr_in *ipaddr, unsigned char *mac, size_t mac_len)
++{
++  int fd = 0, ret = 0;
++  struct ifreq ifr;
++
++  fd = socket(AF_INET, SOCK_DGRAM, 0);
++  if(fd < 0) {
++      my_syslog(MS_DHCP | LOG_WARNING, "%s Fail to create socket", __func__);
++      return -1;
++  }
++
++  // IPv4 IP address
++  ifr.ifr_addr.sa_family = AF_INET;
++  strncpy(ifr.ifr_name, net, IFNAMSIZ-1);
++
++  // retrieve ethernet interface index
++  if (ioctl(fd, SIOCGIFINDEX, &ifr) == -1) {
++      my_syslog(MS_DHCP | LOG_WARNING, "%s Fail to get interface index", __func__);
++      close(fd);
++      return -1;
++  }
++  *ifindex = ifr.ifr_ifindex;
++
++  // retrieve ethernet interface IP
++  if(ioctl(fd, SIOCGIFADDR, &ifr) < 0) {
++      perror("ioctl SIOCGIFADDR error");
++      close(fd);
++      return -1;
++  }
++  memcpy(ipaddr, (struct sockaddr_in *)&ifr.ifr_addr, sizeof(struct sockaddr_in));
++
++  // retrieve ethernet interface MAC
++  if (ioctl(fd, SIOCGIFHWADDR, &ifr) == -1) {
++      my_syslog(MS_DHCP | LOG_WARNING, "%s Fail to get interface mac", __func__);
++      close(fd);
++      return -1;
++  }
++  memcpy(mac, (unsigned char*)ifr.ifr_hwaddr.sa_data, mac_len);
++
++  close(fd);
++
++  return ret;
++}
++
++int arp_ping(struct in_addr addr, const char *net)
++{
++  unsigned char send_buf[ETH_ZLEN] = {0};
++  unsigned char recv_buf[ETH_ZLEN] = {0};
++  int length = 0, fd = 0;
++  int gotreply = 0;
++
++  struct ethhdr *send_req = (struct ethhdr *)send_buf;
++  struct ethhdr *rcv_resp = (struct ethhdr *)recv_buf;
++  struct arp_header *arp_req = (struct arp_header *)(send_buf + ETH_HLEN);
++  struct arp_header *arp_resp = (struct arp_header *)(recv_buf + ETH_HLEN);
++  struct sockaddr_ll socket_address;
++  struct timeval tv;
++
++  unsigned char mac[MAC_LENGTH] = {0};
++  struct sockaddr_in iface_ipaddr;
++  char iface[IFNAMSIZ] = {0};
++  int ifindex = 0;
++  struct timespec start, end, temp;
++  double timediff = 0;
++
++  if (net == NULL)
++  {
++      my_syslog(MS_DHCP | LOG_WARNING, "%s Interface name is null", __func__);
++      return -1;
++  }
++
++  // Filling Eth header
++  memset(send_req->h_dest, 0xff, sizeof(send_req->h_dest));
++  send_req->h_proto = htons(ETH_P_ARP);
++
++  // Filling arp header
++  arp_req->hardware_type = htons(ARPHRD_ETHER);
++  arp_req->protocol_type = htons(ETH_P_IP);
++  arp_req->hardware_len = MAC_LENGTH;
++  arp_req->protocol_len = IPV4_LENGTH;
++  arp_req->opcode = htons(ARPOP_REQUEST);
++  memset(arp_req->target_mac, 0x00, sizeof(arp_req->target_mac));
++  memcpy(arp_req->target_ip, &addr, sizeof(arp_req->target_ip));
++
++  snprintf(iface, sizeof(iface), "%s", net);
++  if (get_iface_info(iface, &ifindex, &iface_ipaddr, mac, sizeof(mac)) != 0)
++  {
++      my_syslog(MS_DHCP | LOG_WARNING, "%s Fail to get interface information", __func__);
++      return -1;
++  }
++  memcpy(arp_req->sender_ip, &iface_ipaddr.sin_addr, sizeof(arp_req->sender_ip));
++  memcpy(send_req->h_source, mac, sizeof(send_req->h_source));
++  memcpy(arp_req->sender_mac, mac, sizeof(arp_req->sender_mac));
++  
++  // prepare sockaddr_ll
++  socket_address.sll_family = AF_PACKET;
++  socket_address.sll_protocol = htons(ETH_P_ARP);
++  socket_address.sll_ifindex = ifindex;
++  socket_address.sll_hatype = htons(ARPHRD_ETHER);
++  socket_address.sll_pkttype = (PACKET_BROADCAST);
++  socket_address.sll_halen = MAC_LENGTH;
++  socket_address.sll_addr[6] = 0x00;
++  socket_address.sll_addr[7] = 0x00;
++  memcpy(socket_address.sll_addr, mac, MAC_LENGTH);
++
++  if ((fd = socket(PF_PACKET, SOCK_RAW, htons(ETH_P_ALL))) < 0)
++  {
++      my_syslog(MS_DHCP | LOG_WARNING, "%s Fail to create socket", __func__);
++      return -1;
++  }
++
++  // socket timeout
++  tv.tv_sec = 0;
++  tv.tv_usec = SENDARP_TIMEOUT*1000; // 100ms
++  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
++
++  if (sendto(fd, send_buf, ETH_ZLEN, 0, (struct sockaddr *)&socket_address, sizeof(socket_address)) < 0)
++  {
++      my_syslog(MS_DHCP | LOG_WARNING, "%s Fail to sendto():", __func__);
++      close(fd);
++      return -1;
++  }
++
++  clock_gettime(CLOCK_MONOTONIC, &start);
++  do
++  {
++      fd_set fdset;
++      struct timeval tm;
++
++      tm.tv_usec = (SENDARP_TIMEOUT - (int)timediff) * 1000;
++      tm.tv_sec = 0;
++
++      FD_ZERO(&fdset);
++      FD_SET(fd, &fdset);
++      if (select(fd + 1, &fdset, NULL, NULL, &tm) < 0)
++      {
++          FD_ZERO(&fdset);
++      }
++
++      if (FD_ISSET(fd, &fdset) && (recvfrom(fd, recv_buf, ETH_ZLEN, 0, NULL, NULL) > 0) &&
++          (htons(rcv_resp->h_proto) == ETH_P_ARP) && (ntohs(arp_resp->opcode) == ARPOP_REPLY) &&
++          (memcmp(mac, arp_resp->target_mac, sizeof(mac)) == 0) &&
++          (memcmp(arp_req->target_ip, arp_resp->sender_ip, sizeof(arp_req->target_ip)) == 0))
++      {
++          gotreply = 1;
++          break;
++      }
++
++      clock_gettime(CLOCK_MONOTONIC, &end);
++      if ((end.tv_nsec - start.tv_nsec) < 0) {
++          temp.tv_sec = end.tv_sec - start.tv_sec - 1;
++          temp.tv_nsec = 1000000000 + end.tv_nsec - start.tv_nsec;
++      } else {
++          temp.tv_sec = end.tv_sec - start.tv_sec;
++          temp.tv_nsec = end.tv_nsec - start.tv_nsec;
++      }
++      timediff = (temp.tv_sec + (double) + temp.tv_nsec / 1000000000.0) *1000;
++  } while (timediff < SENDARP_TIMEOUT); // 100ms
++
++
++  close(fd);
++ 
++  return gotreply;
++}
++#endif
++
+ int
+ delay_dhcp (time_t start, int sec, int fd, uint32_t addr, unsigned short id)
+ {
+Index: dnsmasq-2.85/src/dnsmasq.h
+===================================================================
+--- dnsmasq-2.85.orig/src/dnsmasq.h
++++ dnsmasq-2.85/src/dnsmasq.h
+@@ -136,6 +136,14 @@ typedef unsigned long long u64;
+ #include <net/if_dl.h>
+ #endif
+ 
++#ifdef ZYXEL_PATCH
++#include <linux/if_packet.h>
++
++#define MAC_LENGTH 6
++#define IPV4_LENGTH 4
++#define SENDARP_TIMEOUT 100							/* 100 ms */
++#endif
++
+ #if defined(HAVE_LINUX_NETWORK)
+ #include <linux/version.h>
+ #include <linux/sockios.h>
+@@ -271,7 +279,12 @@ struct event_desc
+ #define OPT_SINGLE_PORT    60
+ #define OPT_LEASE_RENEW    61
+ #define OPT_LOG_DEBUG      62
++#ifdef ZYXEL_PATCH
++#define OPT_ARPING         63
++#define OPT_LAST           64
++#else
+ #define OPT_LAST           63
++#endif
+ 
+ #define OPTION_BITS (sizeof(unsigned int)*8)
+ #define OPTION_SIZE ( (OPT_LAST/OPTION_BITS)+((OPT_LAST%OPTION_BITS)!=0) )
+@@ -341,6 +354,21 @@ union all_addr
+   } log;
+ };
+ 
++#ifdef ZYXEL_PATCH
++struct arp_header
++{
++	unsigned short hardware_type;							/* hardware type (must be ARPHRD_ETHER) */
++	unsigned short protocol_type;							/* protocol type (must be ETH_P_IP) */
++	unsigned char hardware_len;								/* hardware address length (must be 6) */
++	unsigned char  protocol_len;								/* protocol address length (must be 4) */
++	unsigned short opcode;											/* ARP opcode */
++	unsigned char sender_mac[MAC_LENGTH];	/* sender's hardware address */
++	unsigned char sender_ip[IPV4_LENGTH];		/* sender's IP address */
++	unsigned char target_mac[MAC_LENGTH];	/* target's hardware address */
++	unsigned char target_ip[IPV4_LENGTH];			/* target's IP address */
++	unsigned char pad[18];											/* pad for min. Ethernet payload (60 bytes) */
++};
++#endif
+ 
+ struct bogus_addr
+ {
+@@ -1573,8 +1601,13 @@ die (char *message, char *arg1, int exit
+      struct dhcp_context *narrow_context (struct dhcp_context *context,
+                                           struct in_addr taddr,
+                                           struct dhcp_netid *netids);
++#ifdef ZYXEL_PATCH
++     struct ping_result *do_icmp_ping (time_t now, struct in_addr addr,
++                                       unsigned int hash, int loopback, struct dhcp_netid *netids);
++#else
+      struct ping_result *do_icmp_ping (time_t now, struct in_addr addr,
+                                        unsigned int hash, int loopback);
++#endif
+      int address_allocate (struct dhcp_context *context,
+                            struct in_addr *addrp, unsigned char *hwaddr,
+                            int hw_len, struct dhcp_netid *netids, time_t now,
+@@ -1661,6 +1694,10 @@ die (char *message, char *arg1, int exit
+      int icmp_ping (struct in_addr addr);
+      int delay_dhcp (time_t start, int sec, int fd, uint32_t addr,
+                      unsigned short id);
++#ifdef ZYXEL_PATCH
++     int get_iface_info(const char *net, int *ifindex, struct sockaddr_in *ipaddr, unsigned char *mac, size_t mac_len);
++     int arp_ping(struct in_addr addr, const char *net);
++#endif
+ #endif
+      void queue_event (int event);
+      void send_alarm (time_t event, time_t now);
+Index: dnsmasq-2.85/src/option.c
+===================================================================
+--- dnsmasq-2.85.orig/src/option.c
++++ dnsmasq-2.85/src/option.c
+@@ -176,9 +176,10 @@ struct myoption
+ #ifdef ZYXEL_PATCH
+ #define LOPT_TAG_IFNAME   364
+ #define LOPT_VENDOREXACT  365
++#define LOPT_ARPING       366
+ #endif
+ #ifdef ZYXEL_TAAAG_EDNS// add ppp username to edns option for TAAAB
+-#define LOPT_PPP_USER      366
++#define LOPT_PPP_USER      367
+ #endif
+ 
+ #ifdef HAVE_GETOPT_LONG
+@@ -357,6 +358,7 @@ static const struct myoption opts[] =
+   {"dhcp-reply-delay", 1, 0, LOPT_REPLY_DELAY},
+ #ifdef ZYXEL_PATCH
+   {"dhcp-ifname", 1, 0, LOPT_TAG_IFNAME},
++  { "arp-ping", 0, 0, LOPT_ARPING},
+ #endif
+   {"dhcp-rapid-commit", 0, 0, LOPT_RAPID_COMMIT},
+   {"dumpfile", 1, 0, LOPT_DUMPFILE},
+@@ -818,7 +820,8 @@ static struct
+       NULL}, {
+ #ifdef ZYXEL_PATCH
+   LOPT_TAG_IFNAME, ARG_DUP, "set:<tag>,<ifname>",
+-        gettext_noop("Map interface name to option set."), NULL}, {
++        gettext_noop("Map interface name to option set."), NULL}, { 
++  LOPT_ARPING, OPT_ARPING, NULL, gettext_noop("Enable ARP echo address checking in the DHCP server."), NULL}, {
+ #endif
+   LOPT_RAPID_COMMIT, OPT_RAPID_COMMIT, NULL,
+       gettext_noop ("Enables DHCPv4 Rapid Commit option."), NULL}, {
+Index: dnsmasq-2.85/src/rfc2131.c
+===================================================================
+--- dnsmasq-2.85.orig/src/rfc2131.c
++++ dnsmasq-2.85/src/rfc2131.c
+@@ -1358,10 +1358,17 @@ dhcp_reply (struct dhcp_context *context
+                address_available (context, lease->addr, tagif_netid) &&
+                !config_find_by_address (daemon->dhcp_conf, lease->addr))
+         mess->yiaddr = lease->addr;
++#ifdef ZYXEL_PATCH
++      else if (opt && address_available (context, addr, tagif_netid)
++               && !lease_find_by_addr (addr)
++               && !config_find_by_address (daemon->dhcp_conf, addr)
++               && do_icmp_ping (now, addr, 0, loopback, tagif_netid))
++#else
+       else if (opt && address_available (context, addr, tagif_netid)
+                && !lease_find_by_addr (addr)
+                && !config_find_by_address (daemon->dhcp_conf, addr)
+                && do_icmp_ping (now, addr, 0, loopback))
++#endif
+         mess->yiaddr = addr;
+       else if (emac_len == 0)
+         message = _("no unique-id");

@@ -1,0 +1,16 @@
+Index: libstrophe-0.10.0/src/sock.c
+===================================================================
+--- libstrophe-0.10.0.orig/src/sock.c
++++ libstrophe-0.10.0/src/sock.c
+@@ -79,7 +79,11 @@ sock_t sock_connect(const char *const ho
+     xmpp_snprintf(service, 6, "%u", port);
+ 
+     memset(&hints, 0, sizeof(struct addrinfo));
++#ifdef ZYPRJ_WX5610_B0 // for NISC workaround
++    hints.ai_family = AF_INET;
++#else
+     hints.ai_family = AF_UNSPEC;
++#endif
+ #ifdef AI_ADDRCONFIG
+     hints.ai_flags = AI_ADDRCONFIG;
+ #endif /* AI_ADDRCONFIG */

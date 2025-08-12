@@ -1,0 +1,29 @@
+diff --git a/src/ftpd.c b/src/ftpd.c
+index af76573..9cf04a3 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -814,6 +814,13 @@ static int checknamesanity(const char *name, int dot_ok)
+     if (name == NULL || *name == 0) {
+         return -1;
+     }
++
++#ifdef ZYXEL_ACGK_CUSTOMIZATION
++			if(strstr(name,"/mnt")==NULL){
++			  return -1; 
++			}
++#endif
++
+     /* optimize . and .. */
+     if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) {
+         return 0;
+@@ -2415,6 +2422,10 @@ void dopass(char *password)
+ #endif
+     }
+ 
++#ifdef ZYXEL_ACGK_CUSTOMIZATION
++		sprintf(authresult.dir,"%s","/mnt");
++#endif
++
+     /* handle /home/user/./public_html form */
+     if ((root_directory = strdup(authresult.dir)) == NULL) {
+         die_mem();

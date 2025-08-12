@@ -1,0 +1,84 @@
+Index: ez-ipupdate-3.0.11b8/ez-ipupdate.c
+===================================================================
+--- ez-ipupdate-3.0.11b8.orig/ez-ipupdate.c
++++ ez-ipupdate-3.0.11b8/ez-ipupdate.c
+@@ -2277,66 +2277,6 @@ int read_input(char *buf, int len)
+   return(bread);
+ }
+ 
+-/*
+- * The function Check_Host_IP now is for DYNDNS service only
+- * if update IP doesn't change since the last update
+- * this function will stop the update and exit
+- */
+-int Check_Host_IP() {
+-  struct hostent *hp = gethostbyname(host);
+-  FILE *fp = NULL;
+-  char buf[128] = {0};
+-  int ret = 0;
+-
+-  if(!access("/var/log/ddns_status.log", F_OK)) {
+-    fp = fopen("/var/log/ddns_status.log", "r");
+-    int c; // 20170120 Max Fixed. EOF is outside the range of char.
+-    int i = 0;
+-    while((c = fgetc(fp)) != EOF) {
+-      if(c == '\n') continue;
+-      buf[i++] = c;
+-    }
+-    printf("%s\n", buf);
+-    if((strstr(buf, "dyndns") != NULL) &&
+-      ((strstr(buf, "Not") == NULL) && (strstr(buf, "Accepted") != NULL))) {
+-      // "dyndns" hard code only for dyndns service
+-      printf("Service is DynDNS and update status is Accepted\n");
+-      if(hp == NULL) {
+-        printf("Get host IP failed!\n"); // no such domain name or connection fail
+-        ret = UPDATERES_ERROR;
+-        goto exit;
+-      }
+-      if(strstr(buf, host) == NULL) {
+-        printf("Host name changed!\n");
+-        ret = UPDATERES_OK;
+-        goto exit;
+-      }
+-      if(strcmp(inet_ntoa(*(struct in_addr*)(hp->h_addr_list[0])), address) == 0) {
+-        dprintf((stderr, "Updated IP: %s, current IP: %s\n", inet_ntoa(*(struct in_addr*)(hp->h_addr_list[0])), address));
+-        printf("IP has not changed since the last update, stop update!\n");
+-        ret = -2;
+-        goto exit;
+-      } else {
+-        printf("IP changed!\n");
+-        ret = UPDATERES_OK;
+-        goto exit;
+-      }
+-    } else {
+-      printf("Not DynDNS service or not accepted, do nothing and keep going.\n");
+-      ret = UPDATERES_OK;
+-      goto exit;
+-    }
+-
+-  } else {
+-    printf("no file means after booting or first time enabled, do nothing and keep going\n");
+-    return UPDATERES_OK;
+-  }
+-
+-exit:
+-  fclose(fp);
+-  return ret;
+-}
+-
+ void DDNS_StatusLog(){
+   FILE *fp, *fplog;
+   time_t rawtime;
+@@ -2847,12 +2787,6 @@ int DYNDNS_update_entry(void)
+ #endif
+   buf[BUFFER_SIZE] = '\0';
+ 
+-  int ddns = Check_Host_IP();
+-  if(ddns == -2) {
+-    printf("DynDNS stop update!\n");
+-    DDNS_StatusLog();
+-    return UPDATERES_SHUTDOWN;
+-  }
+   strcpy(type,"ipv4");
+   if(do_connect((int*)&client_sockfd, server, port) != 0)
+   {

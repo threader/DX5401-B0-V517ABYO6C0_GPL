@@ -1,0 +1,14 @@
+Index: udhcp-0.9.8/dhcpc.c
+===================================================================
+--- udhcp-0.9.8.orig/dhcpc.c
++++ udhcp-0.9.8/dhcpc.c
+@@ -962,6 +962,9 @@ int discoverSet = 0;
+ 					start = now;
+ 					timeout = t1 + start;
+ 					requested_ip = packet.yiaddr;
++					if ((temp = get_option(&packet, DHCP_SERVER_ID))) {
++						memcpy(&server_addr, temp, 4);
++					}
+ #if 1 /* vlan autohunt, ZyXEL, John */
+ #ifndef SUNRISE_VLANHUNT_CUSTOMIZATION
+ 					if(vlanHuntEnable){	

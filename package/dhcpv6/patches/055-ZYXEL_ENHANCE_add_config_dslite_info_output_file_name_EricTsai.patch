@@ -1,0 +1,64 @@
+Index: wide-dhcpv6-20080615/dhcp6c.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/dhcp6c.c
++++ wide-dhcpv6-20080615/dhcp6c.c
+@@ -119,6 +119,8 @@ char *ctladdr = DEFAULT_CLIENT_CONTROL_A
+ char *ctlport = DEFAULT_CLIENT_CONTROL_PORT;
+ 
+ #define DEFAULT_KEYFILE SYSCONFDIR "/dhcp6cctlkey"
++
++#define DEFAULT_DSL_INFO "var/run/dhcpv6DSlite.info"
+ #define CTLSKEW 300
+ 
+ static char *conffile = DHCP6C_CONF;
+@@ -128,6 +129,8 @@ static struct duid client_duid;
+ static char *pid_file = DHCP6C_PIDFILE;
+ 
+ static char *ctlkeyfile = DEFAULT_KEYFILE;
++char *dslite_file = DEFAULT_DSL_INFO;
++
+ static struct keyinfo *ctlkey = NULL;
+ static int ctldigestlen;
+ 
+@@ -205,7 +208,7 @@ main(argc, argv)
+ 	else
+ 		progname++;
+ 
+-	while ((ch = getopt(argc, argv, "c:dDfik:p:")) != -1) {
++	while ((ch = getopt(argc, argv, "c:dD:e:fik:p:")) != -1) {
+ 		switch (ch) {
+ 		case 'c':
+ 			conffile = optarg;
+@@ -216,6 +219,10 @@ main(argc, argv)
+ 		case 'D':
+ 			debug = 2;
+ 			break;
++		case 'e':
++			dslite_file = optarg;
++			break;
++
+ 		case 'f':
+ 			foreground++;
+ 			break;
+Index: wide-dhcpv6-20080615/dhcp6c_script.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/dhcp6c_script.c
++++ wide-dhcpv6-20080615/dhcp6c_script.c
+@@ -60,6 +60,8 @@
+ #include "config.h"
+ #include "common.h"
+ 
++extern char *dslite_file;
++
+ static char sipserver_str[] = "new_sip_servers";
+ static char sipname_str[] = "new_sip_name";
+ static char dnsserver_str[] = "new_domain_name_servers";
+@@ -442,7 +444,7 @@ client6_script(scriptpath, state, optinf
+ 
+ 		argv[0] = scriptpath;
+ #if 1////def ZYXEL_DHCPV6_OPTION64
+-		argv[1] = "/var/run/dhcpv6DSlite.info";
++		argv[1] = dslite_file;
+ 		argv[2] = NULL;
+ #else
+ 		argv[1] = NULL;

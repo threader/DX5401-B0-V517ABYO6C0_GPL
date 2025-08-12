@@ -1,0 +1,20 @@
+Source-Makefile: package/share_open/pure-ftpd/Makefile
+Package: pure-ftpd
+Version: 1.0.30-2
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread +libzcfg_msg +libzcmd_tool +libjson-c +libzcfg_fe_rdm_access +libzcfg_fe_rdm_struct +libzyutil +libopenssl +PACKAGE_libcap:libcap +PACKAGE_libssp:libssp +base-files-prebuild
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Base system
+Title: A secure and standard-conformant FTP server.
+Maintainer: 
+Source: pure-ftpd-1.0.30.tar.gz
+Type: ipkg
+Description: A secure and standard-conformant FTP server.
+
+@@
+Config:
+    source "package/share_open/pure-ftpd/Config.in"
+@@
+
+

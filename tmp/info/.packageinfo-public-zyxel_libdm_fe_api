@@ -1,0 +1,18 @@
+Source-Makefile: package/public-zyxel/libdm_fe_api/Makefile
+Package: libdm_fe_api
+Version: 1.0-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread +libzcfg_fe_rdm_access +libzcfg_fe_rdm_string +libzcfg_msg +libzcfg_fe_schema +libzos
+Menu-Depends: 
+Provides: 
+Build-Depends: zcfg
+Section: net
+Category: Zyxel Packages
+Title: The libdm_fe_api library for Data module  
+Maintainer: 
+Source: 
+Type: ipkg
+Description:   The library provides API for access Data module via Zyxel FrontEnd bus   
+
+@@
+
+

@@ -1,0 +1,27 @@
+Source-Makefile: package/libs/libwebsockets-x/Makefile
+Package: libwebsockets-x
+Version: 4.3.1-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread +libopenssl +libcap
+Menu-Depends: 
+Provides: 
+Section: libs
+Category: Libraries
+Title: The libwebsockets packages
+Maintainer: 
+Source: libwebsockets-4.3.1.tar.gz
+Type: ipkg
+Description: Libwebsockets is a simple-to-use, MIT-license, pure C library providing client and server
+for http/1, http/2, websockets, MQTT and other protocols in a security-minded,
+lightweight, configurable, scalable and flexible way. It's easy to build and
+cross-build via cmake and is suitable for tasks from embedded RTOS through mass
+cloud serving.
+
+It supports a lot of lightweight ancilliary implementations for things like JSON,
+CBOR, JOSE, COSE, and supports OpenSSL and MbedTLS v2 and v3 out of the box for everything.
+It's very gregarious when it comes to event loop sharing, supporting libuv, libevent, libev,
+sdevent, glib and uloop, as well as custom event libs.
+https://libwebsockets.org
+
+@@
+
+

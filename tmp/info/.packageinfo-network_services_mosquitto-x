@@ -1,0 +1,71 @@
+Source-Makefile: package/network/services/mosquitto-x/Makefile
+Package: mosquitto-x
+Menu: 1
+Version: 2.0.14-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread 
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Network
+Title: The mosquitto packages
+Maintainer: 
+Source: mosquitto-2.0.14.tar.gz
+Type: ipkg
+Description: Mosquitto is an open source (BSD licensed) message broker that implements
+the MQTT protocol version 3.1 and 3.1.1. MQTT provides a lightweight
+method of carrying out messaging using a publish/subscribe model.
+
+This package also includes some basic support for configuring via UCI
+http://www.mosquitto.org/
+
+@@
+
+Package: libmosquitto-x
+Version: 2.0.14-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread mosquitto-x +libstdcpp +libopenssl +librt
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Network
+Title: mosquitto - client library
+Maintainer: 
+Source: mosquitto-2.0.14.tar.gz
+Type: ipkg
+Description:  Mosquitto C base Library  
+http://www.mosquitto.org/
+
+@@
+
+Package: libmosquittopp-x
+Version: 2.0.14-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread libmosquitto-x +libstdcpp +libopenssl
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Network
+Title: mosquitto - client c++ library
+Maintainer: 
+Source: mosquitto-2.0.14.tar.gz
+Type: ipkg
+Description:  Mosquitto C++ Library wrapper for libmosquitto.
+http://www.mosquitto.org/
+
+@@
+
+Package: mosquitto_broker-x
+Version: 2.0.14-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread mosquitto-x +libopenssl +libstdcpp
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Network
+Title: mosquitto - an MQTT message broker
+Maintainer: 
+Source: mosquitto-2.0.14.tar.gz
+Type: ipkg
+Description:  Mosquitto is broker daemon
+http://www.mosquitto.org/
+
+@@
+
+

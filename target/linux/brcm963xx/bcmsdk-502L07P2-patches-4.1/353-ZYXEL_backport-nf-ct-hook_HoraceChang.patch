@@ -1,0 +1,121 @@
+Backport of 1f4b24397d3e164dde7026b91056e67304724fb6 to Linux 4.1.52
+No changes except filenames, line numbers, empty lines and context lines.
+
+Index: linux-4.1.52/include/linux/netfilter.h
+===================================================================
+--- linux-4.1.52.orig/include/linux/netfilter.h
++++ linux-4.1.52/include/linux/netfilter.h
+@@ -356,10 +356,18 @@ nf_nat_decode_session(struct sk_buff *sk
+ #if defined(CONFIG_NF_CONNTRACK) || defined(CONFIG_NF_CONNTRACK_MODULE)
+ extern void (*ip_ct_attach)(struct sk_buff *, const struct sk_buff *) __rcu;
+ void nf_ct_attach(struct sk_buff *, const struct sk_buff *);
++#ifndef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
+ extern void (*nf_ct_destroy)(struct nf_conntrack *) __rcu;
++#endif
+ 
+ struct nf_conn;
+ enum ip_conntrack_info;
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++struct nf_ct_hook {
++	void (*destroy)(struct nf_conntrack *);
++};
++extern struct nf_ct_hook __rcu *nf_ct_hook;
++#endif
+ struct nlattr;
+ 
+ struct nfq_ct_hook {
+Index: linux-4.1.52/net/netfilter/core.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/core.c
++++ linux-4.1.52/net/netfilter/core.c
+@@ -250,17 +250,32 @@ void nf_ct_attach(struct sk_buff *new, c
+ }
+ EXPORT_SYMBOL(nf_ct_attach);
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++struct nf_ct_hook __rcu *nf_ct_hook __read_mostly;
++EXPORT_SYMBOL_GPL(nf_ct_hook);
++#else
+ void (*nf_ct_destroy)(struct nf_conntrack *) __rcu __read_mostly;
+ EXPORT_SYMBOL(nf_ct_destroy);
++#endif
+ 
+ void nf_conntrack_destroy(struct nf_conntrack *nfct)
+ {
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	struct nf_ct_hook *ct_hook;
++#else
+ 	void (*destroy)(struct nf_conntrack *);
++#endif
+ 
+ 	rcu_read_lock();
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	ct_hook = rcu_dereference(nf_ct_hook);
++	BUG_ON(ct_hook == NULL);
++	ct_hook->destroy(nfct);
++#else
+ 	destroy = rcu_dereference(nf_ct_destroy);
+ 	BUG_ON(destroy == NULL);
+ 	destroy(nfct);
++#endif
+ 	rcu_read_unlock();
+ }
+ EXPORT_SYMBOL(nf_conntrack_destroy);
+Index: linux-4.1.52/net/netfilter/nf_conntrack_core.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/nf_conntrack_core.c
++++ linux-4.1.52/net/netfilter/nf_conntrack_core.c
+@@ -2379,7 +2379,11 @@ void nf_conntrack_cleanup_end(void)
+     blog_flowevent_unregister_notifier(&ct_blog_flowevent_notifier);
+ #endif
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	RCU_INIT_POINTER(nf_ct_hook, NULL);
++#else
+ 	RCU_INIT_POINTER(nf_ct_destroy, NULL);
++#endif
+ 	while (untrack_refs() > 0)
+ 		schedule();
+ 
+@@ -2697,6 +2701,11 @@ err_expect:
+ 	return ret;
+ }
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++static struct nf_ct_hook nf_conntrack_hook = {
++	.destroy	= destroy_conntrack,
++};
++#endif
+ void nf_conntrack_init_end(void)
+ {
+ #if  defined(CONFIG_BCM_KF_NETFILTER) && defined(CONFIG_BCM_KF_BLOG) && defined(CONFIG_BLOG)
+@@ -2704,7 +2713,11 @@ void nf_conntrack_init_end(void)
+ #endif
+ 	/* For use by REJECT target */
+ 	RCU_INIT_POINTER(ip_ct_attach, nf_conntrack_attach);
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	RCU_INIT_POINTER(nf_ct_hook, &nf_conntrack_hook);
++#else
+ 	RCU_INIT_POINTER(nf_ct_destroy, destroy_conntrack);
++#endif
+ }
+ 
+ /*
+Index: linux-4.1.52/net/netfilter/Kconfig
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/Kconfig
++++ linux-4.1.52/net/netfilter/Kconfig
+@@ -20,6 +20,13 @@ config NETFILTER_NETLINK_QUEUE
+ 	  If this option is enabled, the kernel will include support
+ 	  for queueing packets via NFNETLINK.
+ 	  
++config NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	tristate "Resolve clash for unconfirmed conntracks"
++	depends on NETFILTER_ADVANCED
++	default n
++	help
++	  This option resolve clash for unconfirmed conntracks.
++
+ config NETFILTER_NETLINK_LOG
+ 	tristate "Netfilter LOG over NFNETLINK interface"
+ 	default m if NETFILTER_ADVANCED=n

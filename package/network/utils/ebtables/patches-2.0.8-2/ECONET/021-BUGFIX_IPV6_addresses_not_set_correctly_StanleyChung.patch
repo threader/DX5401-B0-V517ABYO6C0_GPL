@@ -1,0 +1,17 @@
+diff --git a/Makefile b/Makefile
+index 82a5b90..3885804 100644
+--- a/Makefile
++++ b/Makefile
+@@ -117,9 +117,10 @@ PROGSPECSD:=-DPROGVERSION=\"$(PROGVERSION)\" \
+ #PROGSPECS+=-DEBT_DEBUG
+ #PROGSPECSD+=-DEBT_DEBUG
+ #CFLAGS+=-ggdb
+-#ifneq ($(strip $(TCSUPPORT_IPV6)),)
++ifneq ($(strip $(TCSUPPORT_IPV6)),)
+ #CFLAGS+=$(TC_CFLAGS)
+-#endif
++CFLAGS+=-DIPV6
++endif
+ 
+ all: ebtables ebtables-restore
+ 

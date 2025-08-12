@@ -1,0 +1,624 @@
+Index: wide-dhcpv6-20080615/config.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/config.c
++++ wide-dhcpv6-20080615/config.c
+@@ -120,6 +120,12 @@ struct dhcp6_ifconf {
+ 	char *scriptpath;	/* path to config script (client only) */
+ 
+ 	struct dhcp6_list reqopt_list;
++
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++/* prefixes to be delegated to the host */
++	struct dhcp6_list pd_list;
++#endif
++
+ 	struct ia_conflist iaconf_list;
+ 
+ 	struct authinfo *authinfo; /* authentication information
+@@ -189,6 +195,9 @@ configure_interface(iflist)
+ 
+ 		ifc->server_pref = DH6OPT_PREF_UNDEF;
+ 		TAILQ_INIT(&ifc->reqopt_list);
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		TAILQ_INIT(&ifc->pd_list);
++#endif
+ 		TAILQ_INIT(&ifc->iaconf_list);
+ 
+ 		for (cfl = ifp->params; cfl; cfl = cfl->next) {
+@@ -273,6 +282,21 @@ configure_interface(iflist)
+ 				cp += strlen(ifc->scriptpath) - 1;
+ 				*cp = '\0'; /* clear the terminating quote */
+ 				break;
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++			case DECL_PREFIX:
++				dprintf(LOG_ERR, FNAME, "add_prefix "
++					    "to configure prefix for %s",
++					    ifc->ifname);
++				if (add_prefix(&ifc->pd_list,
++				    ifc->ifname, DHCP6_LISTVAL_PREFIX6,
++				    cfl->ptr)) {
++					dprintf(LOG_ERR, FNAME, "failed "
++					    "to configure prefix for %s",
++					    ifc->ifname);
++					goto bad;
++				}
++				break;
++#endif
+ 			case DECL_ADDRESSPOOL:
+ 				{
+ 					struct dhcp6_poolspec* spec;
+@@ -1324,6 +1348,9 @@ configure_commit()
+ 		ifp->allow_flags = 0;
+ 		dhcp6_clear_list(&ifp->reqopt_list);
+ 		clear_iaconf(&ifp->iaconf_list);
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		dhcp6_clear_list(&ifp->pd_list);
++#endif
+ 		ifp->server_pref = DH6OPT_PREF_UNDEF;
+ 		if (ifp->scriptpath != NULL)
+ 			free(ifp->scriptpath);
+@@ -1343,6 +1370,9 @@ configure_commit()
+ 		ifp->send_flags = ifc->send_flags;
+ 		ifp->allow_flags = ifc->allow_flags;
+ 		dhcp6_copy_list(&ifp->reqopt_list, &ifc->reqopt_list);
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		dhcp6_copy_list(&ifp->pd_list, &ifc->pd_list);
++#endif
+ 		while ((iac = TAILQ_FIRST(&ifc->iaconf_list)) != NULL) {
+ 			TAILQ_REMOVE(&ifc->iaconf_list, iac, link);
+ 			TAILQ_INSERT_TAIL(&ifp->iaconf_list,
+@@ -1449,7 +1479,9 @@ clear_ifconf(iflist)
+ 
+ 		free(ifc->ifname);
+ 		dhcp6_clear_list(&ifc->reqopt_list);
+-
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		dhcp6_clear_list(&ifc->pd_list);
++#endif
+ 		clear_iaconf(&ifc->iaconf_list);
+ 
+ 		if (ifc->scriptpath)
+@@ -2227,9 +2259,16 @@ bool find_match_pool(char *poolName, str
+ }
+ 
+ struct host_conf *
+-create_dynamic_hostconf(duid, pool)
++create_dynamic_hostconf(duid, pool
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //support, LAN-PD
++	, prefix_list
++#endif
++)
+ 	struct duid *duid;
+ 	struct dhcp6_poolspec *pool;
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //support, LAN-PD
++	struct dhcp6_list *prefix_list;
++#endif
+ {
+ 	struct dynamic_hostconf *dynconf = NULL;
+ 	struct host_conf *host;
+@@ -2283,6 +2322,10 @@ create_dynamic_hostconf(duid, pool)
+ 		goto bad;
+ 	}
+ 
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++	dhcp6_copy_list(&host->prefix_list, prefix_list);
++#endif
++
+ 	if (pool->name) {
+ 		if ((host->pool.name = strdup(pool->name)) == NULL) {
+ 			dprintf(LOG_ERR, FNAME, "memory allocation failed");
+Index: wide-dhcpv6-20080615/config.h
+===================================================================
+--- wide-dhcpv6-20080615.orig/config.h
++++ wide-dhcpv6-20080615/config.h
+@@ -85,6 +85,10 @@ struct dhcp6_if {
+ 	char *scriptpath;	/* path to config script (client only) */
+ 
+ 	struct dhcp6_list reqopt_list;
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++/* prefixes to be delegated to the host */
++	struct dhcp6_list pd_list;
++#endif
+ 	struct ia_conflist iaconf_list;
+ 
+ 	/* authentication information */
+@@ -351,7 +355,11 @@ extern int is_available_in_pool __P((str
+ extern int get_free_address_from_pool __P((struct pool_conf *,
+ 	struct in6_addr *));
+ struct host_conf *create_dynamic_hostconf __P((struct duid *,
+-	struct dhcp6_poolspec *));
++	struct dhcp6_poolspec *
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++	, struct dhcp6_list *
++#endif
++	));
+ #ifdef ZYXEL_DHCPV6S_MULTIPOOL
+ struct host_conf *create_dynamic_hostconf_from_rdm __P((struct duid *,
+ 	struct dhcp6_optinfo_extra *, struct dhcp6_poolspec *));
+Index: wide-dhcpv6-20080615/if.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/if.c
++++ wide-dhcpv6-20080615/if.c
+@@ -85,6 +85,9 @@ dprintf(LOG_ERR, FNAME, "ifinit: %s", if
+ 	}
+ 
+ 	TAILQ_INIT(&ifp->reqopt_list);
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++	TAILQ_INIT(&ifp->pd_list);
++#endif
+ 	TAILQ_INIT(&ifp->iaconf_list);
+ 
+ 	ifp->authproto = DHCP6_AUTHPROTO_UNDEF;
+Index: wide-dhcpv6-20080615/dhcp6s.c
+===================================================================
+--- wide-dhcpv6-20080615.orig/dhcp6s.c
++++ wide-dhcpv6-20080615/dhcp6s.c
+@@ -82,7 +82,7 @@
+ #include "zcfg_common.h"
+ #include "zcfg_fe_rdm_access.h"
+ #include "zcfg_msg.h"
+-
++#include "zos_api.h"
+ #include <json/json.h>
+ 
+ #define DUID_FILE LOCALDBDIR "/dhcp6s_duid"
+@@ -91,7 +91,10 @@
+ #define DHCP6S_PIDFILE "/var/run/dhcp6s.pid"
+ #define DHCP6S_LEASES "/var/dhcp6s.leases"
+ #define DHCP6S_LEASES_TMP "/var/dhcp6s_tmp.leases"
+-
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++#define DHCP6S_PD "/var/dhcp6s.pd"
++#define DHCP6S_PD_TMP "/var/dhcp6s_tmp.pd"
++#endif
+ #define CTLSKEW 300
+ 
+ typedef enum { DHCP6_BINDING_IA } dhcp6_bindingtype_t;
+@@ -160,7 +163,10 @@ static int ctldigestlen;
+ static char *pid_file = DHCP6S_PIDFILE;
+ static char *leases6_file = DHCP6S_LEASES;
+ static char *leases6_tmpfile = DHCP6S_LEASES_TMP;
+-
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++static char *pd6_file = DHCP6S_PD;
++static char *pd6_tmpfile = DHCP6S_PD_TMP;
++#endif
+ static inline int get_val32 __P((char **, int *, u_int32_t *));
+ static inline int get_val __P((char **, int *, void *, size_t));
+ 
+@@ -247,6 +253,12 @@ static int process_auth __P((struct dhcp
+     struct dhcp6_optinfo *, struct dhcp6_optinfo *));
+ static inline char *clientstr __P((struct host_conf *, struct duid *));
+ static void release_dhcp6sinfo __P((struct dhcp6_listval *));
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++static void releasepd_alldhcp6sinfo __P((void));
++static void releasepd_dhcp6sinfo __P((struct dhcp6_listval *));
++static void setpd_dhcp6sinfo __P((struct dhcp6_listval *, struct dhcp6_binding *));
++static void addpd_dhcp6sLocalAddr __P((struct dhcp6_optinfo *, struct sockaddr *));
++#endif
+ static void dhcp6sMsgToJsonFormat __P((struct json_object *));
+ static void setleases_dhcp6sinfo __P((struct dhcp6_listval *, struct dhcp6_binding *));
+ static void resetleases_dhcp6sinfo __P((struct dhcp6_binding *));
+@@ -647,6 +659,9 @@ static void
+ process_signals()
+ {
+ 	if ((sig_flags & SIGF_TERM)) {
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		releasepd_alldhcp6sinfo();
++#endif
+ 		unlink(pid_file);
+ 		exit(0);
+ 	}
+@@ -1408,7 +1423,25 @@ react_solicit(ifp, dh6, len, optinfo, fr
+ 		int found = 0;
+ 		struct dhcp6_list conflist;
+ 		struct dhcp6_listval *iapd;
+-
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		if (client_conf == NULL && !(TAILQ_EMPTY(&ifp->pd_list))) {
++#ifdef ZYXEL_DHCPV6S_MULTIPOOL
++			if ((client_conf = create_dynamic_hostconf_from_rdm(&optinfo->clientID,
++				optinfo_extra, &ifp->pool)) == NULL)
++#else
++			if ((client_conf = create_dynamic_hostconf(&optinfo->clientID,
++				&ifp->pool
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++				, &ifp->pd_list
++#endif
++				)) == NULL)
++#endif
++			{
++				dprintf(LOG_NOTICE, FNAME,
++			    	"failed to make host configuration");
++			}
++		}
++#endif
+ 		TAILQ_INIT(&conflist);
+ 
+ 		/* make a local copy of the configured prefixes */
+@@ -1466,7 +1499,11 @@ react_solicit(ifp, dh6, len, optinfo, fr
+ 				optinfo_extra, &ifp->pool)) == NULL)
+ #else
+ 			if ((client_conf = create_dynamic_hostconf(&optinfo->clientID,
+-				&ifp->pool)) == NULL)
++				&ifp->pool
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++				, &ifp->pd_list
++#endif
++				)) == NULL)
+ #endif
+ 			{
+ 				dprintf(LOG_NOTICE, FNAME,
+@@ -1651,6 +1688,26 @@ react_request(ifp, pi, dh6, len, optinfo
+ 		struct dhcp6_list conflist;
+ 		struct dhcp6_listval *iapd;
+ 
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		if (client_conf == NULL && !(TAILQ_EMPTY(&ifp->pd_list))) {
++#ifdef ZYXEL_DHCPV6S_MULTIPOOL
++			if ((client_conf = create_dynamic_hostconf_from_rdm(&optinfo->clientID,
++				optinfo_extra, &ifp->pool)) == NULL)
++#else
++			if ((client_conf = create_dynamic_hostconf(&optinfo->clientID,
++				&ifp->pool
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++				, &ifp->pd_list
++#endif
++				)) == NULL)
++#endif
++			{
++				dprintf(LOG_NOTICE, FNAME,
++			    	"failed to make host configuration");
++			}
++		}
++#endif
++
+ 		TAILQ_INIT(&conflist);
+ 
+ 		/* make a local copy of the configured prefixes */
+@@ -1705,7 +1762,11 @@ react_request(ifp, pi, dh6, len, optinfo
+ 				optinfo_extra, &ifp->pool)) == NULL)
+ #else
+ 			if ((client_conf = create_dynamic_hostconf(&optinfo->clientID,
+-				&ifp->pool)) == NULL)
++				&ifp->pool
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++				, &ifp->pd_list
++#endif
++				)) == NULL)
+ #endif
+ 			{
+ 				dprintf(LOG_NOTICE, FNAME,
+@@ -1804,7 +1865,9 @@ react_request(ifp, pi, dh6, len, optinfo
+ #ifdef ZYXEL_DHCPV6S_LEASE
+ 	addjson_dhcp6sLeases(optinfo, client_conf->pool.name);
+ #endif
+-
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++	addpd_dhcp6sLocalAddr(optinfo, from);
++#endif
+ 	//struct dhcp6opt_ia optia;
+ 	//printf("  IA_NA: ID=%lu, T1=%lu, T2=%lu, %s(%d)\n",optia.dh6_ia_iaid, optia.dh6_ia_t1, optia.dh6_ia_t2, __FUNCTION__, __LINE__);
+ 
+@@ -2379,7 +2442,11 @@ react_confirm(ifp, pi, dh6, len, optinfo
+ 			optinfo_extra, &ifp->pool)) == NULL)
+ #else
+ 		if ((client_conf = create_dynamic_hostconf(&optinfo->clientID,
+-			&ifp->pool)) == NULL)
++			&ifp->pool
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++			, &ifp->pd_list
++#endif
++			)) == NULL)
+ #endif
+ 
+ 		{
+@@ -2769,6 +2836,9 @@ release_binding_ia(iap, retlist, optinfo
+ 						    in6addr2str(&lvia->val_prefix6.addr,
+ 						    0),
+ 						    lvia->val_prefix6.plen);
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++						releasepd_dhcp6sinfo(lvia);
++#endif
+ 						break;
+ 					case DHCP6_LISTVAL_IANA:
+ 						release_address(&lvia->val_prefix6.addr);
+@@ -3435,6 +3505,28 @@ add_binding(clientid, btype, iatype, iai
+ 				goto fail;
+ 			}
+ 		}
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		else if (iatype == DHCP6_LISTVAL_IAPD) {
++			struct dhcp6_list *ia_list = &binding->val_list;
++			struct dhcp6_listval *lv, *lv_next;
++
++			for (lv = TAILQ_FIRST(ia_list); lv; lv = lv_next) {
++				lv_next = TAILQ_NEXT(lv, link);
++				dprintf(LOG_NOTICE, FNAME, "lv->type=%d", lv->type);
++				if (lv->type != DHCP6_LISTVAL_PREFIX6) {
++					dprintf(LOG_ERR, FNAME,
++						"unexpected binding value type(%d)", lv->type);
++					continue;
++				}
++				setpd_dhcp6sinfo(lv, binding);
++
++			}
++			if (TAILQ_EMPTY(ia_list)) {
++				dprintf(LOG_NOTICE, FNAME, "cannot lease any address");
++				goto fail;
++			}
++		}
++#endif
+ 		break;
+ 	default:
+ 		dprintf(LOG_ERR, FNAME, "unexpected binding type(%d)", btype);
+@@ -3556,6 +3648,21 @@ free_binding(binding)
+ 				release_dhcp6sinfo(lv);
+ 			}
+ 		}
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++		if (binding->iatype == DHCP6_LISTVAL_IAPD) {
++			struct dhcp6_list *ia_list = &binding->val_list;
++			struct dhcp6_listval *lv;
++
++			for (lv = TAILQ_FIRST(ia_list); lv; lv = TAILQ_NEXT(lv, link)) {
++				if (lv->type != DHCP6_LISTVAL_PREFIX6) {
++					dprintf(LOG_ERR, FNAME,
++						"unexpected binding value type(%d)", lv->type);
++					continue;
++				}
++				releasepd_dhcp6sinfo(lv);
++			}
++		}
++#endif
+ 		dhcp6_clear_list(&binding->val_list);
+ 		break;
+ 	default:
+@@ -3607,7 +3714,9 @@ binding_timo(arg)
+ 				    bindingstr(binding));
+ 				if (binding->iatype == DHCP6_LISTVAL_IANA) 
+ 					release_address(&iav->val_prefix6.addr);
+-
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++				releasepd_dhcp6sinfo(iav);
++#endif
+ 				release_dhcp6sinfo(iav);
+ 
+ 				TAILQ_REMOVE(ia_list, iav, link);
+@@ -3922,6 +4031,236 @@ dhcp6sMsgToJsonFormat(dhcp6sMsgBody)
+ 		json_object_object_add(dhcp6sMsgBody, "ClientIPv6addr", json_object_new_string(dhcp6sMsg.ClientIPv6addr));
+ 	}
+ }
++#ifdef ZYXEL_DHCPV6S_LAN_IAPD //zyxel, support LAN-PD
++
++/*IPv6*/
++void dhcp6sLanPDRouteConfig(char *op, char *prefix, char *prefixlen, char *v6LinklocalAddr, char *ifName)
++{
++	char sysCmd[128];
++
++	if(!strcmp(prefix, "") || !strcmp(v6LinklocalAddr, "") || !strcmp(ifName, ""))
++		return;
++
++	snprintf(sysCmd, sizeof(sysCmd), "ip -6 route %s %s/%s via %s dev %s", op, prefix, prefixlen, v6LinklocalAddr, ifName);
++	ZOS_SYSTEM_S(sysCmd);
++
++	return;
++}
++
++static void
++releasepd_alldhcp6sinfo(void)
++{
++	FILE *pd_v6fp = NULL;
++	char line[512]={0};
++	char ClientId[48] = {0};
++	char IPv6addr[48] = {0};
++	char ipV6LinklocalAddr[48] = {0},  ipV6LinklocalIfname[12]={0};
++	int num = 0;
++	char plen[12] = {0};
++
++	pd_v6fp = fopen(pd6_file, "r");
++	if(pd_v6fp != NULL){
++		while (fgets(line, sizeof(line), pd_v6fp)) {
++			num = sscanf(line, "%s %s %s %*s %*s %[^'%']%%%s", ClientId, IPv6addr, plen, ipV6LinklocalAddr, ipV6LinklocalIfname);
++			if(num == 5){
++				dhcp6sLanPDRouteConfig("del", IPv6addr, plen, ipV6LinklocalAddr, ipV6LinklocalIfname);
++			}
++		}
++		fclose(pd_v6fp);
++		remove(pd6_file);
++	}
++
++}
++
++static void
++releasepd_dhcp6sinfo(lvia)
++	struct dhcp6_listval *lvia;
++{
++	FILE *pd_v6fp = NULL;
++	FILE *pdtmp_v6fp = NULL;
++	char line[512]={0};
++	char ClientId[48] = {0};
++	char IPv6addr[48] = {0};
++	char ipV6LinklocalAddr[48] = {0},  ipV6LinklocalIfname[12]={0};
++	int num = 0;
++	char plen[12] = {0};
++
++	pd_v6fp = ZOS_FOPEN(pd6_file, "r");
++	if(pd_v6fp != NULL){
++		pdtmp_v6fp = ZOS_FOPEN(pd6_tmpfile, "a+");
++		while (fgets(line, sizeof(line), pd_v6fp)) {
++			num = sscanf(line, "%s %s %s %*s %*s %[^'%']%%%s", ClientId, IPv6addr, plen, ipV6LinklocalAddr, ipV6LinklocalIfname);
++			if(num == 5){
++				if(strcmp(IPv6addr, in6addr2str(&lvia->val_prefix6.addr, 0)) != 0)
++				{
++					if (pdtmp_v6fp != NULL) {
++						ZOS_FPK_M(pdtmp_v6fp, "%s", line);
++					}
++				}
++				else
++				{
++					dhcp6sLanPDRouteConfig("del", IPv6addr, plen, ipV6LinklocalAddr, ipV6LinklocalIfname);
++				}
++			}
++		}
++		ZOS_FCLOSE(pdtmp_v6fp);
++		ZOS_FCLOSE(pd_v6fp);
++		remove(pd6_file);
++		rename(pd6_tmpfile, pd6_file);
++	}
++
++}
++
++static void
++setpd_dhcp6sinfo(lv, binding)
++	struct dhcp6_listval *lv;
++	struct dhcp6_binding *binding;
++{
++	FILE *fp = NULL;
++	FILE *fpTmp = NULL;
++	char hwaddr[65] = {0};
++	char ClinetId[48] = {0};
++	char IPv6PDaddr[48] = {0};
++	char line[512] = {0};
++	char *delim = ":";
++	char *pch;
++	int count = 0, i = 0;
++	char *addrtemp[6];
++	int clientLen = 0;
++	int num=0;
++	char plen[12] = {0}, PreferredTime[10] = {0}, validTime[12] = {0};
++	char ipV6LinklocalAddr[48] = {0};
++	char LinklocalAddr[48] = {0}, LinklocalIfname[12]={0};
++
++	snprintf(ClinetId, sizeof(ClinetId), "%s", duidstr(&binding->clientid));
++	clientLen = strlen(ClinetId);
++	pch = strtok(ClinetId, delim);
++
++	while(pch != NULL)
++	{
++		count++;
++		if(clientLen < 30)
++		{
++			if(count >= 5)
++			{
++				addrtemp[i] = pch;
++				//dprintf(LOG_INFO, FNAME, "i = %d, addrtemp = %s, pch = %s, %s(%d)\n", i, addrtemp[i], pch, __FUNCTION__, __LINE__);
++				i++;
++			}
++		}
++		else
++		{
++		if(count >= 9)
++		{
++			addrtemp[i] = pch;
++			i++;
++		}
++		}
++
++		pch = strtok(NULL, delim);
++	}
++
++	for(i = 0; i < 6; i++)
++	{
++		if(i == 0)
++			snprintf(hwaddr, sizeof(hwaddr), "%s", addrtemp[i]);
++		else
++			strncat(hwaddr, addrtemp[i], 1);
++
++		if(i < 5)
++			strncat(hwaddr, ":", 1);
++	}
++
++	if((fp = fopen(pd6_file, "r")) == NULL) {
++		if((fp = fopen(pd6_file, "w")) != NULL) {
++			ZOS_FPK_M(fp, "%s %s %d %lu %lu\n",
++				duidstr(&binding->clientid),
++				in6addr2str(&lv->val_prefix6.addr, 0),
++				lv->val_prefix6.plen,
++				lv->val_prefix6.pltime,
++				lv->val_prefix6.vltime);
++		}
++		fclose(fp);
++	}
++	else if((fpTmp = fopen(pd6_tmpfile, "w")) != NULL) {
++		/* Write current v6 info. */
++		ZOS_FPK_M(fpTmp, "%s %s %d %lu %lu\n",
++				duidstr(&binding->clientid),
++				in6addr2str(&lv->val_prefix6.addr, 0),
++				lv->val_prefix6.plen,
++				lv->val_prefix6.pltime,
++				lv->val_prefix6.vltime);
++
++		while(fgets(line, sizeof(line), fp)) {
++			num = sscanf(line, "%s %s %s %*s %*s %s", ClinetId, IPv6PDaddr, plen, ipV6LinklocalAddr);
++			if(num==4){
++				//del old pd route rule
++				if(strcmp(ClinetId, duidstr(&binding->clientid)) != 0 && !strcmp(IPv6PDaddr, in6addr2str(&lv->val_prefix6.addr, 0))) {
++					sscanf(ipV6LinklocalAddr, "%[^'%']%%%s", LinklocalAddr, LinklocalIfname);
++					dhcp6sLanPDRouteConfig("del", IPv6PDaddr, plen, LinklocalAddr, LinklocalIfname);
++				}
++			}
++		}
++
++		fclose(fp);
++		fclose(fpTmp);
++		remove(pd6_file);
++		rename(pd6_tmpfile, pd6_file);
++	}
++}
++
++static void
++addpd_dhcp6sLocalAddr(optinfo, from)
++	struct dhcp6_optinfo *optinfo;
++	struct sockaddr *from;
++{
++	FILE *pd_v6fp = NULL;
++	FILE *pdtmp_v6fp = NULL;
++	char line[512]={0}, ClientId[48] = {0}, IPv6addr[48] = {0}, plen[12] = {0}, PreferredTime[10] = {0},
++		validTime[12] = {0};
++	char ipV6LinklocalAddr[48] = {0};
++	char LinklocalAddr[48] = {0}, LinklocalIfname[12]={0};
++	char cmd[48] = {0};
++
++	pd_v6fp = fopen(pd6_file, "r");
++	if(pd_v6fp != NULL){
++		while (fgets(line, sizeof(line), pd_v6fp)) {
++			sscanf(line, "%s %s %s %s %s", ClientId, IPv6addr, plen, PreferredTime, validTime);
++			if(strcmp(ClientId, duidstr(&optinfo->clientID)) == 0)
++			{
++				memset(line, 0, sizeof(line));
++				snprintf(line, sizeof(line), "%s %s %s %s %s %s",
++					ClientId, IPv6addr, plen, PreferredTime, validTime, addr2str(from));
++
++				if ((pdtmp_v6fp = fopen(pd6_tmpfile, "a+")) != NULL)
++				{
++					ZOS_FPK_M(pdtmp_v6fp, "%s\n", line);
++					fclose(pdtmp_v6fp);
++				}
++
++				sscanf(addr2str(from), "%[^'%']%%%s", LinklocalAddr, LinklocalIfname);
++				dhcp6sLanPDRouteConfig("add", IPv6addr, plen, LinklocalAddr, LinklocalIfname);
++
++			}
++			else
++			{
++				if ((pdtmp_v6fp = fopen(pd6_tmpfile, "a+")) != NULL)
++				{
++					//dprintf(LOG_INFO, FNAME, "line = %s, strlen(line) = %d, %s(%d)\n", line, strlen(line),__FUNCTION__, __LINE__);
++					ZOS_FPK_M(pdtmp_v6fp, "%s", line);
++					fclose(pdtmp_v6fp);
++				}
++			}
++
++		}
++
++		fclose(pd_v6fp);
++		remove(pd6_file);
++		rename(pd6_tmpfile, pd6_file);
++	}
++
++}
++#endif
+ 
+ static void
+ release_dhcp6sinfo(lvia)

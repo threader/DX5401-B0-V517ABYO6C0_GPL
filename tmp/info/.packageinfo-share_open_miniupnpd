@@ -1,0 +1,25 @@
+Source-Makefile: package/share_open/miniupnpd/Makefile
+=========>CONFIG_miniupnpd_releaseno=
+=========>PKG_VERSION=1.6.20110730
+Package: miniupnpd
+Submenu: Firewall
+Version: 1.6.20110730-4
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread +iptables +libip4tc +libuuid +libmnl +libnfnetlink +libnetfilter-conntrack +PACKAGE_libcap:libcap
+Menu-Depends: 
+Provides: 
+Build-Depends: iptables libzos
+Section: net
+Category: Network
+Title: Lightweight UPnP IGD, NAT-PMP & PCP daemon
+Maintainer: 
+Source: miniupnpd-1.6.20110730.tar.gz
+Type: ipkg
+Description: Lightweight UPnP IGD, NAT-PMP & PCP daemon
+https://miniupnp.tuxfamily.org/
+
+@@
+Config:
+	source "package/share_open/miniupnpd/Config.in"
+@@
+
+

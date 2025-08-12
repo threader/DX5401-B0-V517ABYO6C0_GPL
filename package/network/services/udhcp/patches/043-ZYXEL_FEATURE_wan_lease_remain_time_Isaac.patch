@@ -1,0 +1,50 @@
+Index: udhcp-0.9.8/script.c
+===================================================================
+--- udhcp-0.9.8.orig/script.c		2023-05-09 11:42:06.958801178 +0800
++++ udhcp-0.9.8/script.c	2023-05-09 14:27:21.451909157 +0800
+@@ -29,6 +29,7 @@
+ #include <sys/types.h>
+ #include <sys/wait.h>
+ #include <errno.h>
++#include <sys/sysinfo.h>
+ #ifdef ZYXEL_FAKE_IP_169_254_X_X
+ #include <time.h>
+ #endif
+@@ -48,6 +49,7 @@
+ #include <json/json.h>
+ 
+ extern struct client_config_t client_config;
++struct sysinfo sysinfoObject;
+ 
+ /* get a rough idea of how long an option will be (rounding up...) */
+ static int max_option_length[] = {
+@@ -407,6 +409,7 @@
+ 	struct json_object *dhcpc_opt = NULL;
+ 	const char *payload = NULL;
+ 	int payloadLen = 0;
++	int getTime = 0;
+ #if 1
+ 	int msgType = ZCFG_MSG_DHCPC_BOUND;
+ #endif
+@@ -486,6 +489,13 @@
+ 	json_object_object_add(dhcpc_opt, "addressAssigned", json_object_new_boolean(true));
+ 	json_object_object_add(dhcpc_opt, "pidfile", json_object_new_string(client_config.pidfile));
+ 
++	msgType = (name && strcmp(name, "renew") == 0) ? ZCFG_MSG_DHCPC_RENEW : ZCFG_MSG_DHCPC_BOUND;
++	if(msgType == ZCFG_MSG_DHCPC_BOUND || msgType == ZCFG_MSG_DHCPC_RENEW) {
++		sysinfo(&sysinfoObject);
++		getTime = sysinfoObject.uptime;
++		json_object_object_add(dhcpc_opt, "leaseGetTime", json_object_new_int(getTime));
++	}
++
+ 	payload = json_object_to_json_string(dhcpc_opt);
+ 
+ 	payloadLen = strlen(payload) + 1;
+@@ -494,7 +504,6 @@
+ 	//printf("%s\n", payload);
+ 
+ #if 1 //__ZYXEL__, Mark	
+-	msgType = (name && strcmp(name, "renew") == 0) ? ZCFG_MSG_DHCPC_RENEW : ZCFG_MSG_DHCPC_BOUND;
+ 	dhcpMsgSend(msgType, ZCFG_EID_ESMD, payloadLen, payload);
+ #else
+ 	dhcpMsgSend(ZCFG_MSG_DHCPC_BOUND, ZCFG_EID_ESMD, payloadLen, payload);

@@ -1,0 +1,47 @@
+Index: busybox-1_20_1/networking/wget.c
+===================================================================
+--- busybox-1_20_1.orig/networking/wget.c
++++ busybox-1_20_1/networking/wget.c
+@@ -576,7 +576,7 @@ void execute_speedtest(char *s, char *ho
+ 	struct sockaddr_in sa, resolve_sa;
+ 	struct addrinfo hint, *result = NULL;
+ 	unsigned long sec_BOM = 0, sec_EOM = 0, usec_BOM = 0, usec_EOM = 0, diff_s = 0, diff_us = 0, diff = 0;
+-	unsigned long total_byte_recv = 0, test_byte_recv = 0,total_byte_send = 0, http_average_rate = 0, download_len = 0,fsize = 0;
++	unsigned long total_byte_recv = 0, test_byte_recv = 0,total_byte_send = 0, http_average_rate = 0, total_download_rate = 0, download_len = 0,fsize = 0;
+ 	char diff_time[200] = {0};
+ 	
+ 	/*
+@@ -870,6 +870,11 @@ void execute_speedtest(char *s, char *ho
+ 				sscanf(str, "%*[^:]:%*[(]%d%*[)]", &http_average_rate);
+ 			}
+ 			
++			if(strstr(str, "TotalDownloadRate") != NULL)
++			{
++			    sscanf(str, "%*[^:]:%*[(]%d%*[)]", &total_download_rate);
++			}
++
+ 			if(strstr(str, "downloadRealLen") != NULL)
+ 			{
+ 				sscanf(str, "%*[^:]:%*[(]%d%*[)]", &download_len);
+@@ -888,10 +893,17 @@ void execute_speedtest(char *s, char *ho
+ 	}
+ 	else
+ 	{
+-		diff_s = download_len / (http_average_rate * 1024);
+-		diff_us = (((float)download_len / ((float)http_average_rate * 1024)) * 1000000) - (diff_s * 1000000);
+-		//printf("%s: diff_s=%u, diff_us=%06u\n",__FUNCTION__, diff_s, diff_us);
+-		calculate_EOMTime_speedtest(EOMTime,diff_s, diff_us);
++	    if (http_average_rate == 0)
++	    {
++	        http_average_rate = total_download_rate;
++	    }
++	    if (http_average_rate != 0)
++	    {
++	        diff_s = download_len / (http_average_rate * 1024);
++	        diff_us = (((float)download_len / ((float)http_average_rate * 1024)) * 1000000) - (diff_s * 1000000);
++	        //printf("%s: diff_s=%u, diff_us=%06u\n",__FUNCTION__, diff_s, diff_us);
++	    }
++	    calculate_EOMTime_speedtest(EOMTime,diff_s, diff_us);
+ 	}
+ 
+ 		//printf("%s: sec_BOM:%u, usec_BOM:%u, sec_EOM:%u, usec_EOM:%u\n", __FUNCTION__, sec_BOM, usec_BOM, sec_EOM, usec_EOM);

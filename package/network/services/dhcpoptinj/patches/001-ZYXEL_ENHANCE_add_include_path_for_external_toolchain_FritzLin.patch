@@ -1,0 +1,21 @@
+Index: dhcpoptinj-1.0/Makefile
+===================================================================
+--- dhcpoptinj-1.0.orig/Makefile	2017-02-16 06:26:28.000000000 +0000
++++ dhcpoptinj-1.0/Makefile	2022-01-25 05:25:23.151696732 +0000
+@@ -22,10 +22,15 @@
+ 
+ INC_PATH += -I./
+ 
++ifneq ($(CONFIG_EXTERNAL_TOOLCHAIN),)
++INC_PATH += -I$(STAGING_DIR)/usr/include
++LIBS_PATH += -L$(STAGING_DIR)/usr/lib
++LIBS += -lmnl
++endif
+ 
+ LIBS_PATH += -L$(TOOLCHAIN_TOP)/lib -L$(INSTALL_DIR)/lib/public 
+ 
+-LIBS =  -lnfnetlink -lnetfilter_queue  #-lzcfg_fe_rdm_access -lzcmd_tool -lzcfg_msg -lzcfg_fe_rdm_struct -lzcfg_fe_rdm_string
++LIBS +=  -lnfnetlink -lnetfilter_queue  #-lzcfg_fe_rdm_access -lzcmd_tool -lzcfg_msg -lzcfg_fe_rdm_struct -lzcfg_fe_rdm_string
+ 
+ LIB_INC_PATH := #-I$(BUILD_DIR)/userspace/libs/libnfnetlink-1.0.1/include	\
+ 		 -I$(BUILD_DIR)/userspace/gpl/libs/libnetfilter_queue-1.0.1/include

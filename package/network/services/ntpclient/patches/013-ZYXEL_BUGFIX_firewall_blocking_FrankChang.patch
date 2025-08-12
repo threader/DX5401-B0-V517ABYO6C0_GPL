@@ -1,0 +1,62 @@
+diff -ruN a/ntpclient.c b/ntpclient.c
+--- a/ntpclient.c	2024-02-15 15:26:29.696969000 +0800
++++ b/ntpclient.c	2024-02-15 15:32:11.659129763 +0800
+@@ -786,7 +786,7 @@
+ 	argv0);
+ }
+ 
+-#define MAX_ONSTARTING_COUNT  20
++#define MAX_ONSTARTING_COUNT  3
+ #define ONSTARTING_SETUPTRANS_SUSPEND_TIME  2
+ #define ONSTARTING_NTPHANDLE_SUSPEND_TIME 1
+ 
+@@ -942,6 +942,7 @@
+ 	char *tmp;
+ 	int ntp_idx = 0, ntp_first_sync = 0;
+ 	static int first_time = 1; /* Keep track if it's the first time enabled ntpclient */
++	int resend_time = 0;
+ 	bool ntp_first_sync_enable_flag = false; //Flag for checking if the function -n is enabled or disabled, jack
+ 	ntpc.ntp_server_count = 0;
+ 	ntpc.diag_test = 0;
+@@ -1114,7 +1115,18 @@
+ 	signal(SIGQUIT, &stop_handler);
+ #endif	
+ 	
+-#ifdef ZyXEL_PATCH		
++#ifdef ZyXEL_PATCH
++
++	// 1. when restart ntpclient to avoid send too many ntp request.
++	// 2. To avoid collision with other CPE ntp request.
++
++	struct timespec ts;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	unsigned long long milliseconds = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++	srand(milliseconds);
++	resend_time = rand() % 6 + 2;
++	sleep(resend_time);
++
+ 	for (ntp_idx = 0;srv_stop == 0;) {
+ 		if ((probes_sent >= ntpc.probe_count && ntpc.probe_count != 0)) {
+ 			break;
+@@ -1157,12 +1169,20 @@
+ 				sleep(ONSTARTING_NTPHANDLE_SUSPEND_TIME);
+ 				onstarting--;
+ 			}
+-			else sleep(5);
++			else
++			{
++				clock_gettime(CLOCK_MONOTONIC, &ts);
++				milliseconds = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++				srand(milliseconds);
++				resend_time = rand() % 11 + 60;
++				sleep(resend_time);
++			}
+ 
+ 			close(usd);
+ 			continue;
+ 		}
+ 		else {				
++			onstarting = MAX_ONSTARTING_COUNT;
+ 			probes_sent++;
+ 			if(ntpc.set_clock){
+ 				system("date > "SNTP_RESULT_FILE);

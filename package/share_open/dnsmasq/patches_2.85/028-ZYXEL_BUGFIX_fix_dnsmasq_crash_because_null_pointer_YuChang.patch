@@ -1,0 +1,13 @@
+Index: dnsmasq-2.85/src/forward.c
+===================================================================
+--- dnsmasq-2.85.orig/src/forward.c
++++ dnsmasq-2.85/src/forward.c
+@@ -729,7 +729,7 @@ forward_query (int udpfd, union mysockad
+         }
+       }else{
+ #ifdef ZYXEL_PATCH  //reject query when special domain query has no socket
+-        if (type == SERV_HAS_DOMAIN
++        if (type == SERV_HAS_DOMAIN && (start != NULL && start->domain != NULL)
+             && hostname_isequal (domain, start->domain)) {
+           my_syslog(LOG_WARNING, _("Reject query for %s"), start->domain);
+           break;

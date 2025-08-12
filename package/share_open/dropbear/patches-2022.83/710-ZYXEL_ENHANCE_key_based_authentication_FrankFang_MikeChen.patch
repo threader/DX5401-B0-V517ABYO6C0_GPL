@@ -1,0 +1,43 @@
+diff --git a/svr-authpubkey.c b/svr-authpubkey.c
+index 7a75817..5f65ece 100644
+--- a/svr-authpubkey.c
++++ b/svr-authpubkey.c
+@@ -466,11 +466,16 @@ static int checkpubkey(const char* keyalgo, unsigned int keyalgolen,
+ 		    /* we don't need to check pw and pw_dir for validity, since
+ 		     * its been done in checkpubkeyperms. */
+ 	 	    len = strlen(ses.authstate.pw_dir);
++#if 1
++            filename = m_malloc(21);
++            strcpy(filename,"/var/authorized_keys");
++#else
+ 		    /* allocate max required pathname storage,
+ 		     * = path + "/.ssh/authorized_keys" + '\0' = pathlen + 22 */
+ 		    filename = m_malloc(len + 22);
+ 		    snprintf(filename, len + 22, "%s/.ssh/authorized_keys",
+ 					    ses.authstate.pw_dir);
++#endif
+ 		} else {
+             filename = m_malloc(30);
+             strncpy(filename, "/etc/dropbear/authorized_keys", 30);
+@@ -540,6 +545,13 @@ static int checkpubkeyperms() {
+ 
+ 	TRACE(("enter checkpubkeyperms"))
+ 
++#if 1
++	filename = m_malloc(len + 21);
++	strcpy(filename, "/var/authorized_keys");
++	if (checkfileperm(filename) != DROPBEAR_SUCCESS) {
++		goto out;
++	}
++#else	
+ 	if (ses.authstate.pw_dir == NULL) {
+ 		goto out;
+ 	}
+@@ -579,6 +591,7 @@ static int checkpubkeyperms() {
+ 		    goto out;
+ 	    }
+ 	}
++#endif
+ 
+ 	/* file looks ok, return success */
+ 	ret = DROPBEAR_SUCCESS;

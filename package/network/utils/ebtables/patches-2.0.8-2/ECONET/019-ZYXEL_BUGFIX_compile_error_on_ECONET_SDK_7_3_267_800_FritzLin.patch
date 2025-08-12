@@ -1,0 +1,22 @@
+Index: ebtables-v2.0.8-2/Makefile
+===================================================================
+--- ebtables-v2.0.8-2.orig/Makefile	2022-07-19 09:46:57.783105087 +0800
++++ ebtables-v2.0.8-2/Makefile	2022-07-19 09:49:57.719922632 +0800
+@@ -25,6 +25,8 @@
+ SYSROOT:=/opt/trendchip/buildroot-gcc493_glibc222_arm32_32bServer/usr/arm-buildroot-linux-gnueabi/sysroot
+ else ifeq ($(CONFIG_TC_SDK_VERSION),"7.3.267.700")
+ SYSROOT:=/opt/trendchip/buildroot-gcc493_glibc222_arm32_32bServer/usr/arm-buildroot-linux-gnueabi/sysroot
++else ifeq ($(CONFIG_TC_SDK_VERSION),"7.3.267.800")
++SYSROOT:=/opt/trendchip/buildroot-gcc493_glibc222_arm32_32bServer/usr/arm-buildroot-linux-gnueabi/sysroot
+ else
+ SYSROOT:=/opt/trendchip/mipsel-linux-uclibc-4.6.3-kernel3.18/usr/mipsel-buildroot-linux-uclibc/sysroot
+ endif
+@@ -66,6 +68,8 @@
+ CFLAGS += -DCONFIG_TC_SDK_7_3_267_750
+ else ifeq ($(CONFIG_TC_SDK_VERSION),"7.3.251.900")
+ CFLAGS += -DCONFIG_TC_SDK_7_3_251_900
++else ifeq ($(CONFIG_TC_SDK_VERSION),"7.3.267.800")
++CFLAGS += -DCONFIG_TC_SDK_7_3_267_800
+ endif
+ 
+ ifeq ($(CONFIG_ABZQ_CUSTOMIZATION),y)

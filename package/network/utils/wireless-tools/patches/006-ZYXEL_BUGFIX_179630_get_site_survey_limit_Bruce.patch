@@ -1,0 +1,13 @@
+Index: wireless_tools.29/wireless.21.h
+===================================================================
+--- wireless_tools.29.orig/wireless.21.h
++++ wireless_tools.29/wireless.21.h
+@@ -537,7 +537,7 @@
+ #define IW_SCAN_TYPE_ACTIVE 0
+ #define IW_SCAN_TYPE_PASSIVE 1
+ /* Maximum size of returned data */
+-#define IW_SCAN_MAX_DATA	4096	/* In bytes */
++#define IW_SCAN_MAX_DATA	32768	/* In bytes */
+ 
+ /* Max number of char in custom event - use multiple of them if needed */
+ #define IW_CUSTOM_MAX		256	/* In bytes */

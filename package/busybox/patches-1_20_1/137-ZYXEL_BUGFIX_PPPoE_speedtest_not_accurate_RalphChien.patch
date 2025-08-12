@@ -1,0 +1,468 @@
+Index: busybox-1_20_1/networking/wget.c
+===================================================================
+--- busybox-1_20_1.orig/networking/wget.c
++++ busybox-1_20_1/networking/wget.c
+@@ -47,6 +47,7 @@
+ #include "zcfg_common.h"
+ #include "zcfg_net.h"
+ #include "zcfg_msg.h"
++#include "zos_api.h"
+ #endif
+ 
+ #if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST) && defined(PLATFORM_ECONET)
+@@ -565,18 +566,18 @@ unsigned long long getSentByte(const cha
+ }
+ 
+ #if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST) && defined(PLATFORM_ECONET)
+-void execute_speedtest(char *s, char *host_info, char *target_path, int *rev_bytes, int *send_bytes)
++void execute_speedtest(char *s, char *host_info, char *target_path, unsigned long *rev_bytes, unsigned long *send_bytes)
+ {
+ 	FILE *fp, *fp2;
+ 	char str[200] = {0}, str2[200] = {0};
+ 	bool fin_msg = false;
+ 	char *f_ip, *f_url = NULL,*f_port = NULL, *tmp, *host;
+ 	int file_line_count = 0, tcp_scale = 0, tcp_window = 0, ret = 0, i = 0;
+-	int conn = 0, diag_state = 0, err_state = 0, tcp_close = 0;
++	int conn = 0, diag_state = 0, err_state = 0, tcp_close = 0, done = 0;
+ 	struct sockaddr_in sa, resolve_sa;
+ 	struct addrinfo hint, *result = NULL;
+ 	unsigned long sec_BOM = 0, sec_EOM = 0, usec_BOM = 0, usec_EOM = 0, diff_s = 0, diff_us = 0, diff = 0;
+-	unsigned long total_byte_recv = 0, test_byte_recv = 0,total_byte_send = 0, http_average_rate = 0, total_download_rate = 0, download_len = 0,fsize = 0;
++	unsigned long total_byte_recv = 0, test_byte_recv = 0,total_byte_send = 0, http_average_rate = 0, total_download_rate = 0, download_len = 0,fsize = 0, speed_average_total = 0;
+ 	char diff_time[200] = {0};
+ 	
+ 	/*
+@@ -599,7 +600,7 @@ void execute_speedtest(char *s, char *ho
+ 	//if(inet_pton(AF_INET, host_info, &(sa.sin_addr)) == 0)
+ 	if(getaddrinfo(host_info, NULL, &hint, &result) == 0)
+ 	{
+-		printf("%s:It's a domain name!!\n", __FUNCTION__);
++		ZOS_PK_M("%s:It's a domain name!!\n", __FUNCTION__);
+ 		//This is a domain name.
+ 		f_url = strdup(host_info);
+ 	}
+@@ -607,8 +608,8 @@ void execute_speedtest(char *s, char *ho
+ 
+ 	if(access(TCP_WINDOW_SIZE_VARIABLE, F_OK) != -1)
+ 	{
+-		printf("get from %s to set tcp window variables!\n", TCP_WINDOW_SIZE_VARIABLE);
+-		fp = fopen(TCP_WINDOW_SIZE_VARIABLE, "r");
++		ZOS_PK_M("get from %s to set tcp window variables!\n", TCP_WINDOW_SIZE_VARIABLE);
++		fp = ZOS_FOPEN(TCP_WINDOW_SIZE_VARIABLE, "r");
+ 		if(fp != NULL)
+ 		{
+ 			while(fgets(str, sizeof(str), fp) != NULL)
+@@ -622,97 +623,110 @@ void execute_speedtest(char *s, char *ho
+ 				else
+ 					break;
+ 			}
+-			fclose(fp);
++			ZOS_FCLOSE(fp);
+ 		}
+ 	}
+ 	else
+ 	{
+-		printf(" %s file not exist!\n", TCP_WINDOW_SIZE_VARIABLE);
++		ZOS_PK_M(" %s file not exist!\n", TCP_WINDOW_SIZE_VARIABLE);
+ 		/* use the original UPLOAD_MULTI_PART */
+ 		tcp_scale = DEFAULT_TCP_SCALE;
+ 		tcp_window = DEFAULT_TCP_WINDOW;
+ 	}
+-	// printf("tcp_scale=%d tcp_window=%d\n",tcp_scale,tcp_window);
++	// ZOS_PK_M("tcp_scale=%d tcp_window=%d\n",tcp_scale,tcp_window);
+ 
+ 	/* Set TCP window scale */
+-	// sprintf(str, "echo \"scale=%d\" > /proc/tc3162/speed_test", tcp_scale);
+-	// printf("sysCmd= %s\n",str);
+-	// system(str);
++	// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"scale=%d\" > /proc/tc3162/speed_test", tcp_scale);
++	// ZOS_PK_M("sysCmd= %s\n",str);
++	// ZOS_SYSTEM_S(str);
+ 	/* Set TCP window size */
+-	// sprintf(str, "echo \"windowsmall=%d\" > /proc/tc3162/speed_test", tcp_window);
+-	// printf("sysCmd= %s\n",str);
+-	// system(str);
+-	
++	// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"windowsmall=%d\" > /proc/tc3162/speed_test", tcp_window);
++	// ZOS_PK_M("sysCmd= %s\n",str);
++	// ZOS_SYSTEM_S(str);
++
++#if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST_1_7_16)
++	/* For speedtest_1_7_16 version */
++	/* Set Number of connections */
++	ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"conns=8\" > /proc/tc3162/speed_test");
++	ZOS_PK_M("sysCmd= %s\n",str);
++	ZOS_SYSTEM_S(str);
++
++	/* Set speedcalway */
++	ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"speedcalway=1 1 1\" > /proc/tc3162/speed_test");
++	ZOS_PK_M("sysCmd= %s\n",str);
++	ZOS_SYSTEM_S(str);
++#endif
++
+ 	/* Set destination IP */
+-	printf("f_ip=%s, f_url=%s, f_port=%s\n", f_ip ? f_ip : "null", f_url ? f_url : "null", f_port ? f_port : "null");
++	ZOS_PK_M("f_ip=%s, f_url=%s, f_port=%s\n", f_ip ? f_ip : "null", f_url ? f_url : "null", f_port ? f_port : "null");
+ 		//Only IP address, no domain name.
+-		sprintf(str, "echo \"destip=%s\" > /proc/tc3162/speed_test", f_ip);
+-		printf("sysCmd= %s\n",str);
+-		system(str);
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"destip=%s\" > /proc/tc3162/speed_test", f_ip);
++		ZOS_PK_M("sysCmd= %s\n",str);
++		ZOS_SYSTEM_S(str);
+ 		/* Set destination port */
+-		sprintf(str, "echo \"destport=%s\" > /proc/tc3162/speed_test", f_port);
+-		printf("sysCmd= %s\n",str);
+-		system(str);
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"destport=%s\" > /proc/tc3162/speed_test", f_port);
++		ZOS_PK_M("sysCmd= %s\n",str);
++		ZOS_SYSTEM_S(str);
+ 
+ 	// Keep this procedure if need to process URL case.
+ 	/*if(f_url == NULL)
+ 	{
+ 		// Only IP address, no domain name.
+-		sprintf(str, "echo \"destip=%s\" > /proc/tc3162/speed_test", f_ip);
+-		printf("sysCmd= %s\n",str);
+-		system(str);
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"destip=%s\" > /proc/tc3162/speed_test", f_ip);
++		ZOS_PK_M("sysCmd= %s\n",str);
++		ZOS_SYSTEM_S(str);
+ 		// Set destination port
+-		sprintf(str, "echo \"destport=%s\" > /proc/tc3162/speed_test", f_port);
+-		printf("sysCmd= %s\n",str);
+-		system(str);
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"destport=%s\" > /proc/tc3162/speed_test", f_port);
++		ZOS_PK_M("sysCmd= %s\n",str);
++		ZOS_SYSTEM_S(str);
+ 	}
+ 	else
+ 	{
+ 		// Have domain name.
+-		sprintf(str, "echo \"destip=%s\" > /proc/tc3162/speed_test", f_ip);
+-		printf("sysCmd= %s\n",str);
+-		system(str);
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"destip=%s\" > /proc/tc3162/speed_test", f_ip);
++		ZOS_PK_M("sysCmd= %s\n",str);
++		ZOS_SYSTEM_S(str);
+ 		// Set destination port
+-		sprintf(str, "echo \"destport=%s\" > /proc/tc3162/speed_test", f_port);
+-		printf("sysCmd= %s\n",str);
+-		system(str);
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"destport=%s\" > /proc/tc3162/speed_test", f_port);
++		ZOS_PK_M("sysCmd= %s\n",str);
++		ZOS_SYSTEM_S(str);
+ 		// Set host
+-		sprintf(str, "echo \"host=%s\" > /proc/tc3162/speed_test", f_url);
+-		printf("sysCmd= %s\n",str);
+-		system(str);
++		ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s\" > /proc/tc3162/speed_test", f_url);
++		ZOS_PK_M("sysCmd= %s\n",str);
++		ZOS_SYSTEM_S(str);
+ 	}*/
+ 
+ 	/* Set count way */
+-	// sprintf(str, "echo \"countway=3\" > /proc/tc3162/speed_test");
+-	// printf("sysCmd= %s\n",str);
+-	// system(str);
++	// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"countway=3\" > /proc/tc3162/speed_test");
++	// ZOS_PK_M("sysCmd= %s\n",str);
++	// ZOS_SYSTEM_S(str);
+ 
+ 	/* Check if wandev is "(null)" or not, if it's "(null)", return Error_InitConnectionFailed  */
+-	sprintf(str, "cat /proc/tc3162/speed_test > /tmp/speed_test");
+-	printf("sysCmd= %s\n",str);
+-	system(str);
+-	fp = fopen("/tmp/speed_test", "r");
++	ZOS_SNPRINTF(str, sizeof(str)-1, "cat /proc/tc3162/speed_test > /tmp/speed_test");
++	ZOS_PK_M("sysCmd= %s\n",str);
++	ZOS_SYSTEM_S(str);
++	fp = ZOS_FOPEN("/tmp/speed_test", "r");
+ 	if(fp != NULL)
+ 	{
+-		//system("sed -n 10p /tmp/speed_test > /tmp/speed_test_wandev");
+-		system("sed -n /wandev/p /tmp/speed_test > /tmp/speed_test_wandev");
+-		fclose(fp);
++		//ZOS_SYSTEM_S("sed -n 10p /tmp/speed_test > /tmp/speed_test_wandev");
++		ZOS_SYSTEM_S("sed -n /wandev/p /tmp/speed_test > /tmp/speed_test_wandev");
++		ZOS_FCLOSE(fp);
+ 	}
+ 
+-	fp = fopen("/tmp/speed_test_wandev", "r");
++	fp = ZOS_FOPEN("/tmp/speed_test_wandev", "r");
+ 	if(fp != NULL)
+ 	{
+ 		if(fgets(str, sizeof(str), fp) != NULL)
+ 		{
+ 			if(strstr(str, "(null)") != NULL)
+ 			{
+-				printf("No WAN interface!!\n");
+-				strcpy(DiagnosticsState, "Error_InitConnectionFailed");
+-				fclose(fp);
++				ZOS_PK_M("No WAN interface!!\n");
++				ZOS_STRNCPY(DiagnosticsState, "Error_InitConnectionFailed", sizeof(DiagnosticsState));
++				ZOS_FCLOSE(fp);
+ 				outputDiagDlData();
+ 			}
+ 		}
+-		fclose(fp);
++		ZOS_FCLOSE(fp);
+ 	}
+ 	
+ 	//Ralph 20190402: Econet suggest run 4 sessions for downloading to effective use of bandwidth.
+@@ -722,28 +736,30 @@ void execute_speedtest(char *s, char *ho
+ 		{
+ 			// /* Set host */
+ 			memset(str, 0, sizeof(str));
+-			snprintf(str, sizeof(str)-1, "echo \"host=%s:%s\" > /proc/tc3162/speed_test", f_ip,f_port);
+-			printf("sysCmd= %s\n",str);
+-			system(str);
++			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s:%s\" > /proc/tc3162/speed_test", f_ip,f_port);
++			ZOS_PK_M("sysCmd= %s\n",str);
++			ZOS_SYSTEM_S(str);
+ 			memset(str, 0, sizeof(str));
+-			snprintf(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_ip, f_port);
+-			printf("sysCmd= %s\n", str);
+-			system(str);
++			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_ip, f_port);
++			ZOS_PK_M("sysCmd= %s\n", str);
++			ZOS_SYSTEM_S(str);
+ 		}
+ 		else
+ 		{
+ 			/* Set host */
+-			sprintf(str, "echo \"host=%s:%s\" > /proc/tc3162/speed_test", f_url, f_port);
+-			printf("sysCmd= %s\n",str);
+-			system(str);
+-			sprintf(str, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_url, f_port);
+-			printf("sysCmd= %s\n", str);
+-			system(str);
++			// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s:%s\" > /proc/tc3162/speed_test", f_url, f_port);
++            ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s:%s\" > /proc/tc3162/speed_test", f_ip, f_port);
++			ZOS_PK_M("sysCmd= %s\n",str);
++			ZOS_SYSTEM_S(str);
++			// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_url, f_port);
++			ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_ip, f_port);
++			ZOS_PK_M("sysCmd= %s\n", str);
++			ZOS_SYSTEM_S(str);
+ 		}
+ 		
+ 		//When set one by one session, it should first set ROMTime.
+-		system("dmesg | tail -n 1 > /var/output");
+-		fp = fopen("/var/output", "r");
++		ZOS_SYSTEM_S("dmesg | tail -n 1 > /var/output");
++		fp = ZOS_FOPEN("/var/output", "r");
+ 		if(fp != NULL)
+ 		{
+ 			while(fgets(str, sizeof(str), fp) != NULL)
+@@ -752,10 +768,10 @@ void execute_speedtest(char *s, char *ho
+ 				{
+ 					// set ROMTime
+ 					getDateTime(ROMTime);
+-					printf("[%s][%d] speed_test started\n",__FUNCTION__,__LINE__);
++					ZOS_PK_M("[%s][%d] speed_test started\n",__FUNCTION__,__LINE__);
+ 				}
+ 			}
+-			fclose(fp);
++			ZOS_FCLOSE(fp);
+ 		}
+ 	}
+ 
+@@ -766,26 +782,27 @@ void execute_speedtest(char *s, char *ho
+ 	getDateTime(BOMTime);
+ 
+ 	/* Get last message of dmesg until matching "speed_test_tcp_close:" */
++#if !defined(ZYXEL_DIAGNOSTIC_SPEEDTEST_1_7_16)
+ 	while(1)
+ 	{
+-		system("cat /proc/tc3162/speedtest_result_tr143 > /var/speedtest_result_tr143_tmp");
+-		fp = fopen("/var/speedtest_result_tr143_tmp", "r");
++		ZOS_SYSTEM_S("cat /proc/tc3162/speedtest_result_tr143 > /var/speedtest_result_tr143_tmp");
++		fp = ZOS_FOPEN("/var/speedtest_result_tr143_tmp", "r");
+ 		if(fp != NULL)
+ 		{
+ 			fseek(fp, 0, SEEK_END);
+ 			fsize = ftell(fp);
+ 			if(fsize != 0)
+ 			{
+-				printf("[%s][%d] speed_test finished 1\n",__FUNCTION__,__LINE__);
++				ZOS_PK_M("[%s][%d] speed_test finished 1\n",__FUNCTION__,__LINE__);
+ 				//fin_msg = true;
+-				fclose(fp);
++				ZOS_FCLOSE(fp);
+ 				break;
+ 			}
+-			fclose(fp);
++			ZOS_FCLOSE(fp);
+ 		}
+ 		
+-		system("cat /proc/tc3162/speed_test | grep err > /var/speed_test_tmp");
+-		fp = fopen("/var/speed_test_tmp", "r");
++		ZOS_SYSTEM_S("cat /proc/tc3162/speed_test | grep err > /var/speed_test_tmp");
++		fp = ZOS_FOPEN("/var/speed_test_tmp", "r");
+ 		if(fp != NULL)
+ 		{
+ 			while(fgets(str, sizeof(str), fp) != NULL)
+@@ -815,33 +832,33 @@ void execute_speedtest(char *s, char *ho
+ 				if((conn == 0 && diag_state == 0) && (conn == 1 && diag_state == 0) && (conn == 2 && diag_state == 0) && (conn == 3 && diag_state == 0))
+ 				{
+ 					//All download complete.
+-					printf("[%s][%d] speed_test finished 2\n",__FUNCTION__,__LINE__);
++					ZOS_PK_M("[%s][%d] speed_test finished 2\n",__FUNCTION__,__LINE__);
+ 					fin_msg = true;
+-					fclose(fp);
++					ZOS_FCLOSE(fp);
+ 					break;
+ 				}
+ 				
+ 			}
+-			fclose(fp);
++			ZOS_FCLOSE(fp);
+ 		}
+ 
+ 		if(fin_msg == true)
+ 		{
+-			printf("%s: Download session complete!!\n", __FUNCTION__);
++			ZOS_PK_M("%s: Download session complete!!\n", __FUNCTION__);
+ 			break;
+ 		}
+ 	}
+ 
+-	fp = fopen("/var/speedtest_result_tr143_tmp", "r");
++	fp = ZOS_FOPEN("/var/speedtest_result_tr143_tmp", "r");
+ 	if(fp != NULL)
+ 	{
+ 		fseek(fp, 0, SEEK_END);
+ 		fsize = ftell(fp);
+ 		if(fsize == 0)
+ 		{
+-			fclose(fp);
+-			printf("!!! speedtest_result_tr143 was empty!!\n");
+-			strcpy(DiagnosticsState, "Error_TransferFailed");
++			ZOS_FCLOSE(fp);
++			ZOS_PK_M("!!! speedtest_result_tr143 was empty!!\n");
++			ZOS_STRNCPY(DiagnosticsState, "Error_TransferFailed", sizeof(DiagnosticsState));
+ 			outputDiagDlData();
+ 			goto exit;
+ 		}
+@@ -880,11 +897,11 @@ void execute_speedtest(char *s, char *ho
+ 				sscanf(str, "%*[^:]:%*[(]%d%*[)]", &download_len);
+ 			}
+ 		}
+-		fclose(fp);
++		ZOS_FCLOSE(fp);
+ 	}
+ 
+ 	*rev_bytes = (int)((((float)total_byte_recv/1024) * ((float)download_len/1024) / ((float)test_byte_recv/1024)) * 1024);
+-	//printf("rev_bytes = %d, total=%f, download=%f, test=%f\n", *rev_bytes, ((float)total_byte_recv/1024), ((float)download_len/1024), ((float)test_byte_recv/1024));
++	//ZOS_PK_M("rev_bytes = %d, total=%f, download=%f, test=%f\n", *rev_bytes, ((float)total_byte_recv/1024), ((float)download_len/1024), ((float)test_byte_recv/1024));
+ 	TestBytesReceived = download_len;
+ 
+ 	if(with_duration)
+@@ -901,18 +918,82 @@ void execute_speedtest(char *s, char *ho
+ 	    {
+ 	        diff_s = download_len / (http_average_rate * 1024);
+ 	        diff_us = (((float)download_len / ((float)http_average_rate * 1024)) * 1000000) - (diff_s * 1000000);
+-	        //printf("%s: diff_s=%u, diff_us=%06u\n",__FUNCTION__, diff_s, diff_us);
++	        //ZOS_PK_M("%s: diff_s=%u, diff_us=%06u\n",__FUNCTION__, diff_s, diff_us);
+ 	    }
+ 	    calculate_EOMTime_speedtest(EOMTime,diff_s, diff_us);
+ 	}
++#else
++    /* duration set to 30s, just for wait speedtest result. */
++    sleep(32);
++    ZOS_SYSTEM_S("cat /proc/tc3162/speed_test > /var/speed_test_tmp");
++    fp = ZOS_FOPEN("/var/speed_test_tmp", "r");
++    if (fp != NULL) {
++        fseek(fp, 0, SEEK_SET);
++        while (fgets(str, sizeof(str), fp) != NULL) {
++            // ZOS_PK_M("%s: str=%s\n",__FUNCTION__, str);
++            if (strstr(str, "All Session Total Len(Byte)") != NULL) {
++                done++;
++                sscanf(str, "All Session Total Len(Byte): %d  All Session Test Len(Byte): %d", &total_byte_recv, &test_byte_recv);
++            }
++            if (strstr(str, "All Session Total Len Upload(Byte)") != NULL) {
++                done++;
++                sscanf(str, "All Session Total Len Upload(Byte): %d", send_bytes);
++            }
++            if (strstr(str, "Test_Len(Byte)") != NULL) {
++                done++;
++                sscanf(str, "Total_Len(Byte) = %*d  Test_Len(Byte) = %d", &download_len);
++            }
++            if (strstr(str, "speed_average_total") != NULL) {
++                done++;
++                sscanf(str, "speed_average_total(KB/s) = %d", &speed_average_total);
++            }
++        }
++        ZOS_FCLOSE(fp);
++    }
++    // ZOS_PK_M("%s: total_byte_recv=%ld, test_byte_recv=%ld, send_bytes=%ld, download_len=%ld, speed_average_total=%ld\n", __FUNCTION__, total_byte_recv, test_byte_recv, *send_bytes, download_len, speed_average_total);
++    // ZOS_PK_M("%s: done = %d\n", __FUNCTION__, done);
++    if (done < 5) {
++        ZOS_PK_M("%s: timeout and not get any result!!\n", __FUNCTION__);
++        ZOS_STRNCPY(DiagnosticsState, "Error_TransferFailed", sizeof(DiagnosticsState));
++        outputDiagDlData();
++        goto exit;
++    }
+ 
+-		//printf("%s: sec_BOM:%u, usec_BOM:%u, sec_EOM:%u, usec_EOM:%u\n", __FUNCTION__, sec_BOM, usec_BOM, sec_EOM, usec_EOM);
++
++	// *rev_bytes = (int)((((float)total_byte_recv/1024) * ((float)download_len/1024) / ((float)test_byte_recv/1024)) * 1024);
++    *rev_bytes = total_byte_recv;
++	//ZOS_PK_M("rev_bytes = %d, total=%f, download=%f, test=%f\n", *rev_bytes, ((float)total_byte_recv/1024), ((float)download_len/1024), ((float)test_byte_recv/1024));
++	TestBytesReceived = download_len;
++
++	if(with_duration)
++	{
++		getDateTime(EOMTime);
++	}
++	else
++	{
++        if (speed_average_total != 0) {
++            diff_s = total_byte_recv / (speed_average_total * 1024);
++            diff_us = (((float)total_byte_recv / ((float)speed_average_total * 1024)) * 1000000) - (diff_s * 1000000);
++        } else {
++            ZOS_PK_M("%s: the speed_average_total is 0, fail result!\n",__FUNCTION__);
++            ZOS_STRNCPY(DiagnosticsState, "Error_TransferFailed", sizeof(DiagnosticsState));
++            outputDiagDlData();
++            goto exit;
++        }
++		ZOS_PK_M("%s: diff_s=%u, diff_us=%06u\n",__FUNCTION__, diff_s, diff_us);
++		calculate_EOMTime_speedtest(EOMTime,diff_s, diff_us);
++#ifdef ZYXEL_DL_DIAG_CALCULATION
++   		timeinterval= diff_s*1000000 + diff_us;
++#endif
++	}
++#endif
++		//ZOS_PK_M("%s: sec_BOM:%u, usec_BOM:%u, sec_EOM:%u, usec_EOM:%u\n", __FUNCTION__, sec_BOM, usec_BOM, sec_EOM, usec_EOM);
+ exit:
+-	system("rm /var/output");
+-	system("rm /tmp/speed_test");
+-	system("rm /tmp/speed_test_wandev");
+-	system("rm /var/speedtest_result_tr143_tmp");
+-	system("rm /var/speed_test_tmp");
++	ZOS_SYSTEM_S("rm /var/output");
++	ZOS_SYSTEM_S("rm /tmp/speed_test");
++	ZOS_SYSTEM_S("rm /tmp/speed_test_wandev");
++	ZOS_SYSTEM_S("rm /var/speedtest_result_tr143_tmp");
++	ZOS_SYSTEM_S("rm /var/speed_test_tmp");
+ }
+ #endif //PLATFORM_ECONET
+ #endif //ZCFG_SUPPORT
+@@ -1550,7 +1631,7 @@ static void download_one_url(const char
+ 	server.user = NULL;
+ 	target.user = NULL;
+ #if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST) && defined(PLATFORM_ECONET)
+-	int rev_bytes = 0, send_bytes = 0;
++	unsigned long rev_bytes = 0, send_bytes = 0;
+ #endif
+ 
+ 	is_ipv6 = false;
+@@ -1668,6 +1749,7 @@ static void download_one_url(const char
+ #if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST) && defined(PLATFORM_ECONET)
+ 		if(speedTestEnable && !is_ipv6)
+ 		{
++            getDateTime(ROMTime);
+ 			char *s = xmalloc_sockaddr2dotted(&lsa->u.sa);
+ 			printf("%s: server and port: %s\n",__FUNCTION__,s);
+ 			execute_speedtest(s, server.host,target.path, &rev_bytes, &send_bytes);

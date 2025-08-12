@@ -1,0 +1,15 @@
+diff --git a/src/ftpd.c b/src/ftpd.c
+index c8102e6..63ab3d6 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -4404,6 +4404,10 @@ static int ul_handle_data(ULHandler * const ulhandler, off_t * const uploaded,
+             }
+         }
+     }
++    else if(strstr(workingfolder, "/mnt/usb") != NULL || strstr(workingfolder, "/usb") != NULL)
++    {
++        /*the file is uploading to usb disk, continue*/
++    }
+     else
+     {
+         if (ulhandler->total_uploaded > 4*1024*1024 || *uploaded > 4*1024*1024 || 

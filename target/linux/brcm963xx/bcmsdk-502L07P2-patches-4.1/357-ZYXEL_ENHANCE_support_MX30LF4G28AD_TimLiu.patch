@@ -1,0 +1,14 @@
+Index: linux-4.1.52/drivers/mtd/nand/nand_ids.c
+===================================================================
+--- linux-4.1.52.orig/drivers/mtd/nand/nand_ids.c
++++ linux-4.1.52/drivers/mtd/nand/nand_ids.c
+@@ -63,6 +63,9 @@ struct nand_flash_dev nand_flash_ids[] =
+ 	{"HY27U4G8F2D ??512MiB?? 3.3V 8-bit", /* No datasheet available.. best guess */
+ 		{ .id = {0xad, 0xdc} },
+ 		  SZ_2K, SZ_512, SZ_128K, 0, 2, 64, NAND_ECC_INFO(1, SZ_512), 0, 0x00420000, 0x00000005 },
++	{"MX30LF4G28AD 3.3V 8-bit",
++		{ .id = {0xc2, 0xdc, 0x90, 0xa2, 0x57, 0x03} },
++		  SZ_4K, SZ_512, SZ_256K, 0, 6, 256, NAND_ECC_INFO(8, SZ_512), 0, 0x00300000, 0x00000a05 },
+ #endif
+ 	LEGACY_ID_NAND("NAND 4MiB 5V 8-bit",   0x6B, 4, SZ_8K, SP_OPTIONS),
+ 	LEGACY_ID_NAND("NAND 4MiB 3,3V 8-bit", 0xE3, 4, SZ_8K, SP_OPTIONS),

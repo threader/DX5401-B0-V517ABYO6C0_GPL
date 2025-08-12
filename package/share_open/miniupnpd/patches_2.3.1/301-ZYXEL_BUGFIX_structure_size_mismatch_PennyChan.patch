@@ -1,0 +1,12 @@
+Index: miniupnpd-2.3.1/netfilter/tiny_nf_nat.h
+===================================================================
+--- miniupnpd-2.3.1.orig/netfilter/tiny_nf_nat.h
++++ miniupnpd-2.3.1/netfilter/tiny_nf_nat.h
+@@ -30,6 +30,7 @@ struct nf_nat_range {
+ struct nf_nat_multi_range_compat {
+ 	unsigned int rangesize;
+ 	struct nf_nat_range range[1];
++	unsigned char dummy[8];		//add for size check mismatch error
+ };
+ 
+ #define nf_nat_multi_range nf_nat_multi_range_compat

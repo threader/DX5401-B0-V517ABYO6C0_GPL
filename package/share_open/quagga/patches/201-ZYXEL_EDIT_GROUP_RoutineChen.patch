@@ -1,0 +1,34 @@
+Index: quagga-1.2.4/lib/privs.c
+===================================================================
+--- quagga-1.2.4.orig/lib/privs.c
++++ quagga-1.2.4/lib/privs.c
+@@ -25,6 +25,7 @@
+ #include "log.h"
+ #include "privs.h"
+ #include "memory.h"
++#include "zos_api.h"
+ 
+ #ifdef HAVE_CAPABILITIES
+ /* sort out some generic internal types for:
+@@ -707,12 +708,16 @@ zprivs_init(struct zebra_privs_t *zprivs
+     {
+       if ( (grentry = getgrnam (zprivs->group)) == NULL )
+         {
+-          fprintf (stderr, "privs_init: could not lookup group %s\n",
+-                   zprivs->group);
+-          exit (1);
++          /* keep zprivs_state.zgid from pwentry->pw_gid */
++          if (!zprivs->user)
++          {
++            ZOS_FPK_M (stderr, "privs_init: could not lookup group %s\n",
++                    zprivs->group);
++            exit (1);
++          }
+         }
+-
+-      zprivs_state.zgid = grentry->gr_gid;
++      else
++        zprivs_state.zgid = grentry->gr_gid;
+     }
+ 
+   if (zprivs->user)

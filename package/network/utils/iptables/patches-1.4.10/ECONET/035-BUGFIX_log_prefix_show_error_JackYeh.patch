@@ -1,0 +1,30 @@
+Index: iptables-1.4.10/ip6tables-restore.c
+===================================================================
+--- iptables-1.4.10.orig/ip6tables-restore.c
++++ iptables-1.4.10/ip6tables-restore.c
+@@ -377,9 +377,9 @@ int main(int argc, char *argv[])
+ 			quote_open = 0;
+ 			escaped = 0;
+ 			param_len = 0;
++			char param_buffer[1024]={0};
+ 
+ 			for (curchar = parsestart; *curchar; curchar++) {
+-				char param_buffer[1024];
+ 
+ 				if (quote_open) {
+ 					if (escaped) {
+Index: iptables-1.4.10/iptables-restore.c
+===================================================================
+--- iptables-1.4.10.orig/iptables-restore.c
++++ iptables-1.4.10/iptables-restore.c
+@@ -382,9 +382,9 @@ main(int argc, char *argv[])
+ 			quote_open = 0;
+ 			escaped = 0;
+ 			param_len = 0;
++			char param_buffer[1024]={0};
+ 
+ 			for (curchar = parsestart; *curchar; curchar++) {
+-				char param_buffer[1024];
+ 
+ 				if (quote_open) {
+ 					if (escaped) {

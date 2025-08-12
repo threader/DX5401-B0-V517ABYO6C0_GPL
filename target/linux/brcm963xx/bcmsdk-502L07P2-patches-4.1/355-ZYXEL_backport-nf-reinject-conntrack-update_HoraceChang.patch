@@ -1,0 +1,326 @@
+Backport of 368982cd7d1bd41cd39049c794990aca3770db44 and
+ad18d7bf68a3da860ebb62a59c449804a6d237b4 to Linux 4.1.52
+
+There are no changes to ad18d7bf68a3da860ebb62a59c449804a6d237b4 except line
+numbers and filenames.
+
+Changes to 368982cd7d1bd41cd39049c794990aca3770db44, except line numbers,
+filenames, empty lines and context lines:
+#==============================================================================
+# net/netfilter/nf_conntrack_core.c
+# @@ static int nf_conntrack_update(struct net *net, struct sk_buff *skb)
+
+# Linux 4.1.52 nf_ct_get_tuple does not take the #6 "net" parameter, so remove
+# it from the call
+
+# 	if (!nf_ct_get_tuple(skb, skb_network_offset(skb), dataoff, l3num,
+# -			     l4num, net, &tuple, l3proto, l4proto))
+# +			     l4num, &tuple, l3proto, l4proto))
+
+# In c74454fadd5ea6fc866ffe2c417a0dba56b2bf1c nf_ct_set was added, containing
+#	skb->nfct = &ct->ct_general;
+#	skb->nfctinfo = info;
+#
+# In Linux 4.1.52 we can just do the same inline:
+
+# -	nf_ct_set(skb, ct, ctinfo);
+# +	skb->nfct = &ct->ct_general;
+# +	skb->nfctinfo = ctinfo;
+
+#==============================================================================
+# net/netfilter/nfnetlink_queue_core.c
+# @@ static void nfqnl_reinject(struct nf_queue_entry *entry, unsigned int verdict)
+# Linux 4.1.52 does not have nf_queue_entry.state field so we need to get the
+# pointer to struct net from the indev or outdev.
+
+# +	struct net *net = dev_net(entry->state.in ?
+# +	                          entry->state.in : entry->state.out);
+
+# Then we pass the net we got to ct_hook->update
+# -			err = ct_hook->update(entry->state.net, entry->skb);
+# +			err = ct_hook->update(net, entry->skb);
+
+Index: linux-4.1.52/include/linux/netfilter.h
+===================================================================
+--- linux-4.1.52.orig/include/linux/netfilter.h
++++ linux-4.1.52/include/linux/netfilter.h
+@@ -315,11 +315,15 @@ void nf_unregister_afinfo(const struct n
+ struct nf_conn;
+ enum nf_nat_manip_type;
+ struct nlattr;
++enum ip_conntrack_dir;
+ 
+ struct nf_nat_hook {
+ 	int (*parse_nat_setup)(struct nf_conn *ct, enum nf_nat_manip_type manip,
+ 			       const struct nlattr *attr);
+ 	void (*decode_session)(struct sk_buff *skb, struct flowi *fl);
++	unsigned int (*manip_pkt)(struct sk_buff *skb, struct nf_conn *ct,
++				  enum nf_nat_manip_type mtype,
++				  enum ip_conntrack_dir dir);
+ };
+ 
+ extern struct nf_nat_hook __rcu *nf_nat_hook;
+@@ -388,6 +392,7 @@ struct nf_conn;
+ enum ip_conntrack_info;
+ #ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
+ struct nf_ct_hook {
++	int (*update)(struct net *net, struct sk_buff *skb);
+ 	void (*destroy)(struct nf_conntrack *);
+ };
+ extern struct nf_ct_hook __rcu *nf_ct_hook;
+Index: linux-4.1.52/net/netfilter/nf_conntrack_core.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/nf_conntrack_core.c
++++ linux-4.1.52/net/netfilter/nf_conntrack_core.c
+@@ -2271,6 +2271,85 @@ static void nf_conntrack_attach(struct s
+ 	nf_conntrack_get(nskb->nfct);
+ }
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++static int nf_conntrack_update(struct net *net, struct sk_buff *skb)
++{
++	const struct nf_conntrack_l3proto *l3proto;
++	const struct nf_conntrack_l4proto *l4proto;
++	struct nf_conntrack_tuple_hash *h;
++	struct nf_conntrack_tuple tuple;
++	enum ip_conntrack_info ctinfo;
++	struct nf_nat_hook *nat_hook;
++	unsigned int dataoff, status;
++	struct nf_conn *ct;
++	u16 l3num;
++	u8 l4num;
++
++	ct = nf_ct_get(skb, &ctinfo);
++	if (!ct || nf_ct_is_confirmed(ct))
++		return 0;
++
++	l3num = nf_ct_l3num(ct);
++	l3proto = nf_ct_l3proto_find_get(l3num);
++
++	if (l3proto->get_l4proto(skb, skb_network_offset(skb), &dataoff,
++				 &l4num) <= 0)
++		return -1;
++
++	l4proto = nf_ct_l4proto_find_get(l3num, l4num);
++
++	if (!nf_ct_get_tuple(skb, skb_network_offset(skb), dataoff, l3num,
++			     l4num, &tuple, l3proto, l4proto))
++		return -1;
++
++	if (ct->status & IPS_SRC_NAT) {
++		memcpy(tuple.src.u3.all,
++		       ct->tuplehash[IP_CT_DIR_ORIGINAL].tuple.src.u3.all,
++		       sizeof(tuple.src.u3.all));
++		tuple.src.u.all =
++			ct->tuplehash[IP_CT_DIR_ORIGINAL].tuple.src.u.all;
++	}
++
++	if (ct->status & IPS_DST_NAT) {
++		memcpy(tuple.dst.u3.all,
++		       ct->tuplehash[IP_CT_DIR_ORIGINAL].tuple.dst.u3.all,
++		       sizeof(tuple.dst.u3.all));
++		tuple.dst.u.all =
++			ct->tuplehash[IP_CT_DIR_ORIGINAL].tuple.dst.u.all;
++	}
++
++	h = nf_conntrack_find_get(net, nf_ct_zone(ct), &tuple);
++	if (!h)
++		return 0;
++
++	/* Store status bits of the conntrack that is clashing to re-do NAT
++	 * mangling according to what it has been done already to this packet.
++	 */
++	status = ct->status;
++
++	nf_ct_put(ct);
++	ct = nf_ct_tuplehash_to_ctrack(h);
++	skb->nfct = &ct->ct_general;
++	skb->nfctinfo = ctinfo;
++
++	nat_hook = rcu_dereference(nf_nat_hook);
++	if (!nat_hook)
++		return 0;
++
++	if (status & IPS_SRC_NAT &&
++	    nat_hook->manip_pkt(skb, ct, NF_NAT_MANIP_SRC,
++				IP_CT_DIR_ORIGINAL) == NF_DROP)
++		return -1;
++
++	if (status & IPS_DST_NAT &&
++	    nat_hook->manip_pkt(skb, ct, NF_NAT_MANIP_DST,
++				IP_CT_DIR_ORIGINAL) == NF_DROP)
++		return -1;
++
++	return 0;
++}
++#endif
++
+ /* Bring out ya dead! */
+ static struct nf_conn *
+ get_next_corpse(struct net *net, int (*iter)(struct nf_conn *i, void *data),
+@@ -2705,6 +2784,7 @@ err_expect:
+ 
+ #ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
+ static struct nf_ct_hook nf_conntrack_hook = {
++	.update		= nf_conntrack_update,
+ 	.destroy	= destroy_conntrack,
+ };
+ #endif
+Index: linux-4.1.52/net/netfilter/nf_nat_core.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/nf_nat_core.c
++++ linux-4.1.52/net/netfilter/nf_nat_core.c
+@@ -476,14 +476,40 @@ nf_nat_alloc_null_binding(struct nf_conn
+ }
+ EXPORT_SYMBOL_GPL(nf_nat_alloc_null_binding);
+ 
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++static unsigned int nf_nat_manip_pkt(struct sk_buff *skb, struct nf_conn *ct,
++				     enum nf_nat_manip_type mtype,
++				     enum ip_conntrack_dir dir)
++{
++	const struct nf_nat_l3proto *l3proto;
++	const struct nf_nat_l4proto *l4proto;
++	struct nf_conntrack_tuple target;
++
++	/* We are aiming to look like inverse of other direction. */
++	nf_ct_invert_tuplepr(&target, &ct->tuplehash[!dir].tuple);
++
++	l3proto = __nf_nat_l3proto_find(target.src.l3num);
++	l4proto = __nf_nat_l4proto_find(target.src.l3num,
++					target.dst.protonum);
++	if (!l3proto->manip_pkt(skb, 0, l4proto, &target, mtype))
++		return NF_DROP;
++
++	return NF_ACCEPT;
++}
++#endif
++
+ /* Do packet manipulations according to nf_nat_setup_info. */
+ unsigned int nf_nat_packet(struct nf_conn *ct,
+ 			   enum ip_conntrack_info ctinfo,
+ 			   unsigned int hooknum,
+ 			   struct sk_buff *skb)
+ {
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	unsigned int verdict = NF_ACCEPT;
++#else
+ 	const struct nf_nat_l3proto *l3proto;
+ 	const struct nf_nat_l4proto *l4proto;
++#endif
+ 	enum ip_conntrack_dir dir = CTINFO2DIR(ctinfo);
+ 	unsigned long statusbit;
+ 	enum nf_nat_manip_type mtype = HOOK2MANIP(hooknum);
+@@ -498,6 +524,12 @@ unsigned int nf_nat_packet(struct nf_con
+ 		statusbit ^= IPS_NAT_MASK;
+ 
+ 	/* Non-atomic: these bits don't change. */
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	if (ct->status & statusbit)
++		verdict = nf_nat_manip_pkt(skb, ct, mtype, dir);
++
++	return verdict;
++#else
+ 	if (ct->status & statusbit) {
+ 		struct nf_conntrack_tuple target;
+ 
+@@ -511,6 +543,7 @@ unsigned int nf_nat_packet(struct nf_con
+ 			return NF_DROP;
+ 	}
+ 	return NF_ACCEPT;
++#endif
+ }
+ EXPORT_SYMBOL_GPL(nf_nat_packet);
+ 
+@@ -868,6 +901,7 @@ struct nf_nat_hook nat_hook = {
+ #ifdef CONFIG_XFRM
+ 	.decode_session		= __nf_nat_decode_session,
+ #endif
++	.manip_pkt		= nf_nat_manip_pkt,
+ };
+ #endif
+ 
+Index: linux-4.1.52/net/netfilter/nfnetlink_queue_core.c
+===================================================================
+--- linux-4.1.52.orig/net/netfilter/nfnetlink_queue_core.c
++++ linux-4.1.52/net/netfilter/nfnetlink_queue_core.c
+@@ -221,6 +221,29 @@ find_dequeue_entry(struct nfqnl_instance
+ 
+ 	return entry;
+ }
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++static void nfqnl_reinject(struct nf_queue_entry *entry, unsigned int verdict)
++{
++	struct net *net = dev_net(entry->state.in ?
++					entry->state.in : entry->state.out);
++	struct nf_ct_hook *ct_hook;
++	int err;
++
++	if (verdict == NF_ACCEPT ||
++		verdict == NF_REPEAT ||
++		verdict == NF_STOP) {
++		rcu_read_lock();
++		ct_hook = rcu_dereference(nf_ct_hook);
++		if (ct_hook) {
++			err = ct_hook->update(net, entry->skb);
++			if (err < 0)
++				verdict = NF_DROP;
++		}
++		rcu_read_unlock();
++	}
++	nf_reinject(entry, verdict);
++}
++#endif
+ 
+ static void
+ nfqnl_flush(struct nfqnl_instance *queue, nfqnl_cmpfn cmpfn, unsigned long data)
+@@ -232,7 +255,11 @@ nfqnl_flush(struct nfqnl_instance *queue
+ 		if (!cmpfn || cmpfn(entry, data)) {
+ 			list_del(&entry->list);
+ 			queue->queue_total--;
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++			nfqnl_reinject(entry, NF_DROP);
++#else
+ 			nf_reinject(entry, NF_DROP);
++#endif
+ 		}
+ 	}
+ 	spin_unlock_bh(&queue->lock);
+@@ -569,7 +596,12 @@ err_out_free_nskb:
+ err_out_unlock:
+ 	spin_unlock_bh(&queue->lock);
+ 	if (failopen)
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++		nfqnl_reinject(entry, NF_ACCEPT);
++#else
+ 		nf_reinject(entry, NF_ACCEPT);
++#endif
++
+ err_out:
+ 	return err;
+ }
+@@ -990,7 +1022,12 @@ nfqnl_recv_verdict_batch(struct sock *ct
+ 		if (nfqa[NFQA_ZEXTMARK])
+ 			ZLD_CB_DATA(entry->skb)->zextmark = ntohl(nla_get_be32(nfqa[NFQA_ZEXTMARK]));
+ #endif
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++		nfqnl_reinject(entry, verdict);
++#else
+ 		nf_reinject(entry, verdict);
++#endif
++
+ 	}
+ 	return 0;
+ }
+@@ -1055,7 +1092,11 @@ nfqnl_recv_verdict(struct sock *ctnl, st
+ 	if (nfqa[NFQA_ZEXTMARK])
+ 			ZLD_CB_DATA(entry->skb)->zextmark = ntohl(nla_get_be32(nfqa[NFQA_ZEXTMARK]));
+ #endif
++#ifdef CONFIG_NETFILTER_NETLINK_QUEUE_FIX_CLASH
++	nfqnl_reinject(entry, verdict);
++#else
+ 	nf_reinject(entry, verdict);
++#endif
+ 	return 0;
+ }
+ 

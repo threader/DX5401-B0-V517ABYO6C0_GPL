@@ -1,0 +1,17 @@
+Index: busybox-1.31.1/networking/ping.c
+===================================================================
+--- busybox-1.31.1.orig/networking/ping.c
++++ busybox-1.31.1/networking/ping.c
+@@ -1355,10 +1355,10 @@ static int common_ping_main(int opt, cha
+ 		skbmark = (uint32_t)atoll(str_m);
+ 	}
+ 	if (opt & OPT_z) { // -z
+-		sendzcfgmsg = 0;
++		sendzcfgmsg = 1;
+ 	}
+ 	else{
+-		sendzcfgmsg = 1;
++		sendzcfgmsg = 0;
+ 	}
+ 
+ 	if(timeout == 0){

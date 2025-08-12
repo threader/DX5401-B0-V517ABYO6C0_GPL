@@ -1,0 +1,70 @@
+Index: ppp-2.4.3/pppd/plugins/rp-pppoe/discovery.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/plugins/rp-pppoe/discovery.c
++++ ppp-2.4.3/pppd/plugins/rp-pppoe/discovery.c
+@@ -210,7 +210,11 @@ parsePADOTags(UINT16_t type, UINT16_t le
+ 	if (len == sizeof(mru)) {
+ 	    memcpy(&mru, data, sizeof(mru));
+ 	    mru = ntohs(mru);
++#ifdef EN7516SDK_TCSUPPORT_MAX_PACKET_2000
+ 	    if (mru >= PPPOE_COMMON_MTU) {
++#else
++	    if (mru >= ETH_PPPOE_MTU) {
++#endif
+ 		if (lcp_allowoptions[0].mru > mru)
+ 		    lcp_allowoptions[0].mru = mru;
+ 		if (lcp_wantoptions[0].mru > mru)
+@@ -269,7 +273,11 @@ parsePADSTags(UINT16_t type, UINT16_t le
+ 	if (len == sizeof(mru)) {
+ 	    memcpy(&mru, data, sizeof(mru));
+ 	    mru = ntohs(mru);
++#ifdef EN7516SDK_TCSUPPORT_MAX_PACKET_2000
+ 	    if (mru >= PPPOE_COMMON_MTU) {
++#else
++	    if (mru >= ETH_PPPOE_MTU) {
++#endif
+ 		if (lcp_allowoptions[0].mru > mru)
+ 		    lcp_allowoptions[0].mru = mru;
+ 		if (lcp_wantoptions[0].mru > mru)
+@@ -349,7 +357,11 @@ sendPADI(PPPoEConnection *conn)
+     }
+ 
+     /* Add our maximum MTU/MRU */
++#ifdef EN7516SDK_TCSUPPORT_MAX_PACKET_2000
+     if (MIN(lcp_allowoptions[0].mru, lcp_wantoptions[0].mru) > PPPOE_COMMON_MTU) {
++#else
++    if (MIN(lcp_allowoptions[0].mru, lcp_wantoptions[0].mru) > ETH_PPPOE_MTU) {
++#endif
+ 	PPPoETag maxPayload;
+ 	UINT16_t mru = htons(MIN(lcp_allowoptions[0].mru, lcp_wantoptions[0].mru));
+ 	maxPayload.type = htons(TAG_PPP_MAX_PAYLOAD);
+@@ -545,7 +557,11 @@ sendPADR(PPPoEConnection *conn)
+     }
+ 
+     /* Add our maximum MTU/MRU */
++#ifdef EN7516SDK_TCSUPPORT_MAX_PACKET_2000
+     if (MIN(lcp_allowoptions[0].mru, lcp_wantoptions[0].mru) > PPPOE_COMMON_MTU) {
++#else
++    if (MIN(lcp_allowoptions[0].mru, lcp_wantoptions[0].mru) > ETH_PPPOE_MTU) {
++#endif
+ 	PPPoETag maxPayload;
+ 	UINT16_t mru = htons(MIN(lcp_allowoptions[0].mru, lcp_wantoptions[0].mru));
+ 	maxPayload.type = htons(TAG_PPP_MAX_PAYLOAD);
+Index: ppp-2.4.3/pppd/plugins/rp-pppoe/pppoe.h
+===================================================================
+--- ppp-2.4.3.orig/pppd/plugins/rp-pppoe/pppoe.h
++++ ppp-2.4.3/pppd/plugins/rp-pppoe/pppoe.h
+@@ -242,8 +242,13 @@ typedef struct PPPoEPacketStruct {
+ #define PPP_OVERHEAD 2  /* protocol */
+ #define MAX_PPPOE_MTU (MAX_PPPOE_PAYLOAD - PPP_OVERHEAD)
+ #define TOTAL_OVERHEAD (PPPOE_OVERHEAD + PPP_OVERHEAD)
++#ifdef EN7516SDK_TCSUPPORT_MAX_PACKET_2000
+ #define ETH_PPPOE_MTU (ETH_JUMBO_LEN - TOTAL_OVERHEAD)
+ #define PPPOE_COMMON_MTU (ETH_DATA_LEN - TOTAL_OVERHEAD)
++#else
++#define ETH_PPPOE_MTU (ETH_DATA_LEN - TOTAL_OVERHEAD)
++#endif
++
+ /* PPPoE Tag */
+ 
+ typedef struct PPPoETagStruct {

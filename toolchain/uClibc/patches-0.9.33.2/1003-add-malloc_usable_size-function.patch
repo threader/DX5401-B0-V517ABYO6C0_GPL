@@ -1,0 +1,44 @@
+Index: uClibc-0.9.33.2/include/malloc.h
+===================================================================
+--- uClibc-0.9.33.2.orig/include/malloc.h
++++ uClibc-0.9.33.2/include/malloc.h
+@@ -156,6 +156,7 @@ extern int malloc_trim(size_t pad);
+ /* Prints brief summary statistics to the specified file.
+  * Writes to stderr if file is NULL. */
+ extern void malloc_stats(FILE *file);
++extern size_t malloc_usable_size(void *);
+ 
+ /* SVID2/XPG mallopt options */
+ #ifndef M_MXFAST
+Index: uClibc-0.9.33.2/libc/stdlib/malloc-standard/malloc_usable_size.c
+===================================================================
+--- /dev/null
++++ uClibc-0.9.33.2/libc/stdlib/malloc-standard/malloc_usable_size.c
+@@ -0,0 +1,14 @@
++/*
++  malloc_usable_size - fully inspired by musl implementation
++*/
++
++#include "malloc.h"
++
++/* for malloc_usable_size  */
++#define OVERHEAD (2*sizeof(size_t))
++#define CHUNK_SIZE(c) ((c)->size & -2)
++#define MEM_TO_CHUNK(p) (struct malloc_chunk *)((char *)(p) - OVERHEAD)
++
++size_t malloc_usable_size(void *p) {
++	return p ? CHUNK_SIZE(MEM_TO_CHUNK(p)) - OVERHEAD : 0;
++}
+Index: uClibc-0.9.33.2/libc/stdlib/malloc-standard/Makefile.in
+===================================================================
+--- uClibc-0.9.33.2.orig/libc/stdlib/malloc-standard/Makefile.in
++++ uClibc-0.9.33.2/libc/stdlib/malloc-standard/Makefile.in
+@@ -9,7 +9,7 @@ subdirs += libc/stdlib/malloc-standard
+ 
+ # calloc.c can be found at uClibc/libc/stdlib/calloc.c
+ # valloc.c can be found at uClibc/libc/stdlib/valloc.c
+-CSRC := malloc.c calloc.c realloc.c free.c memalign.c mallopt.c mallinfo.c
++CSRC := malloc.c calloc.c realloc.c free.c memalign.c mallopt.c mallinfo.c malloc_usable_size.c
+ 
+ STDLIB_MALLOC_STANDARD_DIR := $(top_srcdir)libc/stdlib/malloc-standard
+ STDLIB_MALLOC_STANDARD_OUT := $(top_builddir)libc/stdlib/malloc-standard

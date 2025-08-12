@@ -1,0 +1,58 @@
+Index: clinkc/src/cybergarage/upnp/cdevice_http_server.c
+===================================================================
+--- clinkc.orig/src/cybergarage/upnp/cdevice_http_server.c
++++ clinkc/src/cybergarage/upnp/cdevice_http_server.c
+@@ -29,6 +29,8 @@
+ #include <cybergarage/upnp/control/ccontrol.h>
+ #include <cybergarage/upnp/event/cevent.h>
+ #include <cybergarage/util/clog.h>
++#include "zos_api.h"
++#include "zlog_api.h"
+ 
+ /****************************************
+ * prototype define for static functions
+@@ -398,6 +400,8 @@ static void cg_upnp_device_actioncontrol
+ 	CG_UPNP_SERVICE_PERFORMLISTNER performlistener;
+ 	CgUpnpDevice *parentDev;
+ #endif
++	char *remoteAddr = NULL;
++	char newInternalClient[16] = {0};
+ 	
+ 	cg_log_debug_l4("Entering...\n");
+ 
+@@ -414,12 +418,35 @@ static void cg_upnp_device_actioncontrol
+ 	char *stdheadline = httpReq ? cg_upnp_device_retrieve_stdheadline((CgUpnpDevice *)cg_http_request_getuserdata(httpReq)) : NULL;
+ 	int deviceCMS2 = stdheadline ? (strstr(stdheadline, "CMS2") ? 1 : 0) : 0;
+ 
++
++	if(httpReq)
++	    remoteAddr= cg_http_request_getremoteaddress(httpReq);
++
++
+ 	if(!deviceCMS2){
+ 		actionArgList = cg_upnp_action_getargumentlist(action);
+ 		actionReqArgList = cg_upnp_control_action_request_getargumentlist(actionReq);
+ 		cg_upnp_argumentlist_set(actionArgList, actionReqArgList);
+ 	}
+ 
++	if (remoteAddr)
++	{
++	    if((strcmp(actionName, "AddPortMapping") == 0) )
++	    {
++	        CgUpnpArgument *arg = NULL;
++	        arg = cg_upnp_action_getargumentbyname(action, "NewInternalClient");
++	        if(cg_upnp_argument_getvalue(arg) != NULL)
++	        {
++	            ZOS_STRNCPY(newInternalClient, cg_upnp_argument_getvalue(arg), sizeof(newInternalClient));
++	            if(strcmp(remoteAddr, newInternalClient) != 0)
++	            {
++	                ZLOG_ERROR("Invalid request, block action");
++	                return;
++	            }
++	        }
++	    }
++	}
++
+ #ifdef ZYXEL_PATCH /*support ztr64, ZyXEL 2013, charisse*/
+ 	parentDev = (CgUpnpDevice*)service->parentDevice;
+ 	performlistener = parentDev->performListner;

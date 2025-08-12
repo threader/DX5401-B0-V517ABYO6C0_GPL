@@ -1,0 +1,21 @@
+Source-Makefile: package/share_open/dropbear/Makefile
+Package: dropbear
+Version: 2020.81-2
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread +DROPBEAR_ZLIB:zlib +libzcfg_msg +libzcmd_tool +libjson-c +libzcfg_fe_rdm_access +libzcfg_fe_rdm_struct +libzyutil +libopenssl +base-files-prebuild
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Base system
+Title: Small SSH2 client/server
+Maintainer: 
+Source: dropbear-2020.81.tar.bz2
+Type: ipkg
+Description:  A small SSH2 server/client designed for small memory environments.
+http://matt.ucc.asn.au/dropbear/
+
+@@
+Config:
+	source "package/share_open/dropbear/Config.in"
+@@
+
+

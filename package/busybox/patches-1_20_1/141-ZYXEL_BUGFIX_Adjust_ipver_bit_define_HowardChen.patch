@@ -1,0 +1,23 @@
+Index: busybox-1_20_1/networking/wget.c
+===================================================================
+--- busybox-1_20_1.orig/networking/wget.c
++++ busybox-1_20_1/networking/wget.c
+@@ -190,12 +190,12 @@ enum {
+ 	WGET_OPT_LOOPINDEX     = (1 << 13),                                         //L
+ 	WGET_OPT_FILEOUTPUT    = (1 << 14),                                         //F
+ 	WGET_OPT_SENDCOMPLETE  = (1 << 15),                                         //S
+-	WGET_OPT_DURATION      = (1 << 16),                                         //D
+-	WGET_OPT_RETRIES       = (1 << 17),                                         //R
+-	WGET_OPT_PASSIVE       = (1 << 18),
+-	WGET_OPT_HEADER        = (1 << 19) * ENABLE_FEATURE_WGET_LONG_OPTIONS,
+-	WGET_OPT_POST_DATA     = (1 << 20) * ENABLE_FEATURE_WGET_LONG_OPTIONS,
+-	WGET_OPT_IPVERSION     = (1 << 21),
++	WGET_OPT_IPVERSION     = (1 << 16),                                         //V
++	WGET_OPT_DURATION      = (1 << 17),                                         //D
++	WGET_OPT_RETRIES       = (1 << 18),                                         //R
++	WGET_OPT_PASSIVE       = (1 << 19),
++	WGET_OPT_HEADER        = (1 << 20) * ENABLE_FEATURE_WGET_LONG_OPTIONS,
++	WGET_OPT_POST_DATA     = (1 << 21) * ENABLE_FEATURE_WGET_LONG_OPTIONS,
+ #else
+ 	WGET_OPT_RETRIES    = (1 << 12),                                            //R
+ 	WGET_OPT_PASSIVE    = (1 << 13),

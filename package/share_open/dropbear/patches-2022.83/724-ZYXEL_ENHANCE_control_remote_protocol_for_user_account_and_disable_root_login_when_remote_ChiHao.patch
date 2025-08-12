@@ -1,0 +1,90 @@
+diff --git a/Makefile.in b/Makefile.in
+index c209798..995706e 100644
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -130,6 +130,10 @@ ifeq ($(CONFIG_ZYXEL_REMOTE_ACCESS_PRIVILEGE),y)
+ 	CFLAGS += -DZYXEL_REMOTE_ACCESS_PRIVILEGE
+ endif
+ 
++ifeq ($(CONFIG_ZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE),y)
++	CFLAGS += -DZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE
++endif
++
+ ifeq ($(CONFIG_ZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT),y)
+ 	CFLAGS += -DZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT
+ endif
+@@ -138,6 +142,10 @@ ifeq ($(CONFIG_ABZQ_CUSTOMIZATION),y)
+    CFLAGS += -DCONFIG_ABZQ_CUSTOMIZATION
+ endif
+ 
++ifeq ($(CONFIG_ABUU_CUSTOMIZATION),y)
++	CFLAGS += -DABUU_CUSTOMIZATION
++endif
++
+ ifeq ($(CONFIG_ZYXEL_CLI_IDLE_TIMEOUT),y)
+ 	CFLAGS += -DZYXEL_CLI_IDLE_TIMEOUT
+ endif
+diff --git a/svr-auth.c b/svr-auth.c
+index 9cb9a13..a245f58 100644
+--- a/svr-auth.c
++++ b/svr-auth.c
+@@ -661,6 +661,11 @@ static int checkusername(const char *username, unsigned int userlen) {
+ 	char *tmpPtr = NULL;
+     char remoAddr[64]={0}, hostip[64]={0};
+ 	int authGpPrivilege = 1 ;
++#ifdef ABUU_CUSTOMIZATION
++	bool autoDisableHighUser = false;
++	objIndex_t logCfgIid;
++	rdm_ZyLogCfg_t *logCfgObj = NULL;
++#endif
+ 
+ #ifdef ZLD_APPS_ENABLE_CENTRALIZELOG /* Modified by ZyXEL */
+     char *pp;
+@@ -728,6 +733,13 @@ static int checkusername(const char *username, unsigned int userlen) {
+ 	}
+ 	
+ 	if (authGpPrivilege){
++#ifdef ABUU_CUSTOMIZATION
++		IID_INIT(logCfgIid);
++		if(zcfgFeObjStructGet(RDM_OID_ZY_LOG_CFG, &logCfgIid, (void **) &logCfgObj) == ZCFG_SUCCESS){
++			autoDisableHighUser = logCfgObj->AutoDisableHighUser;
++			zcfgFeObjStructFree(logCfgObj);
++		}
++#endif	
+ 		while(zcfgFeObjStructGetNext(RDM_OID_ZY_LOG_CFG_GP_ACCOUNT, &logAccountObjIid, (void **) &accountObj) == ZCFG_SUCCESS) {
+ 			if (!strcmp(accountObj->Username, username)){
+ 				logGpObjIid.level = logAccountObjIid.level - 1;
+@@ -739,20 +751,32 @@ static int checkusername(const char *username, unsigned int userlen) {
+ 					//syslog(LOG_INFO, "Account privilege:  %s Priviege = %s !!!!", username, userPriviege);
+ 				}
+ #endif				
++#ifndef ZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE
+ 				free(accountObj);
++#endif
+ 				break ; 
+ 			}
+ 			free(accountObj);
+ 		}
+ 
+ 		if(zcfgFeObjStructGet(RDM_OID_ZY_LOG_CFG_GP, &logGpObjIid, (void **) &logGpObj) == ZCFG_SUCCESS) {
+-			if (strstr(logGpObj->GP_Privilege, SSH) == NULL){
++			if (strstr(logGpObj->GP_Privilege, SSH) == NULL
++#ifdef ZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE				
++				|| strstr(accountObj->Privilege, SSH)== NULL
++#endif
++#ifdef ABUU_CUSTOMIZATION
++				|| (autoDisableHighUser == true && !strcmp("root", username))
++#endif	
++               ){
+ 				syslog(LOG_INFO, "Account:'%s' SSH permission denied.", username);
+ 				TRACE(("leave check username:'%s' SSH permission denied.", username))
+ 				free(logGpObj);
+ 				send_msg_userauth_failure(0, 1);
+ 				return DROPBEAR_FAILURE;
+ 			}
++#ifdef ZYXEL_REMOTE_ACCOUNT_ACCESS_PRIVILEGE
++			free(accountObj);
++#endif
+ 			free(logGpObj);
+ 		}
+ #ifdef ZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT

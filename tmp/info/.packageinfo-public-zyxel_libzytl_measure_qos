@@ -1,0 +1,17 @@
+Source-Makefile: package/public-zyxel/libzytl_measure_qos/Makefile
+Package: libzytl_measure_qos
+Version: 1.0-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread 
+Menu-Depends: 
+Provides: 
+Section: utils
+Category: Zyxel public package
+Title: TL QoS Library
+Maintainer: 
+Source: 
+Type: ipkg
+Description: TL QoS Library
+
+@@
+
+

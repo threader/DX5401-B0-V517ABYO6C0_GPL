@@ -1,0 +1,4 @@
+config expat_releaseno
+	string
+	prompt "specify expat release no" if (PACKAGE_expat || PACKAGE_libexpat)
+	default "2.5.0"

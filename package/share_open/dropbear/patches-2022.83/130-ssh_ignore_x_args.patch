@@ -1,0 +1,13 @@
+diff --git a/cli-runopts.c b/cli-runopts.c
+index 38a73f7..e1b8fa4 100644
+--- a/cli-runopts.c
++++ b/cli-runopts.c
+@@ -306,6 +306,8 @@ void cli_getopts(int argc, char ** argv) {
+ 					debug_trace++;
+ 					break;
+ #endif
++				case 'x':
++					break;
+ 				case 'F':
+ 				case 'e':
+ #if !DROPBEAR_USER_ALGO_LIST

@@ -1,0 +1,14 @@
+Index: udhcp-0.9.8/dhcpc.c
+===================================================================
+---  udhcp-0.9.8.orig/dhcpc.c	2023-04-11 16:39:41.085089402 +0800
++++ udhcp-0.9.8/dhcpc.c		2023-04-24 17:35:54.253838808 +0800
+@@ -1125,9 +1125,7 @@
+ 				break;
+ 			case SIGTERM:
+ 				LOG(LOG_INFO, "Received SIGTERM");
+-#ifdef SUNRISE_RELEASE_DHCP_PPP_BEFORE_IFDOWN
+ 				perform_release(0);
+-#endif
+ 				exit_client(0);
+ 			}
+ 		} else if (retval == -1 && errno == EINTR) {

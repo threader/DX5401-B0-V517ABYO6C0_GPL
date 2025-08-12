@@ -1,0 +1,21 @@
+Index: ecmh-2005.02.09/src/ecmh.c
+===================================================================
+--- ecmh-2005.02.09.orig/src/ecmh.c
++++ ecmh-2005.02.09/src/ecmh.c
+@@ -2343,6 +2343,7 @@ void send_mld_querys(void)
+ 	struct intnode		*intn;
+ 	struct in6_addr		any;
+ 	unsigned int		i;
++        const char *ifrname = "omci";
+ 
+ 	dolog(LOG_DEBUG, "Sending MLD Queries\n");
+ 
+@@ -2354,7 +2355,7 @@ void send_mld_querys(void)
+ 	for (i=0; i < g_conf->maxinterfaces; i++)
+ 	{
+ 		intn = &g_conf->ints[i];
+-		if (intn->mtu == 0) continue;
++		if ((intn->mtu == 0) || (strcmp(intn->name,ifrname)==0)) continue;
+ 
+ 		mld_send_query(intn, &any, NULL, false);
+ 	}

@@ -1,0 +1,68 @@
+Index: udhcp-0.9.8/options.c
+===================================================================
+--- udhcp-0.9.8.orig/options.c
++++ udhcp-0.9.8/options.c
+@@ -317,6 +317,41 @@ void charStrToHexStr(char* input, char*
+     }
+     //insert NULL at the end of the output string
+     output[i++] = '\0';
++}
++
++void getDhcpOpt125Val(char *opt125Value, int opt125Len){
++    rdm_DevInfo_t *devInfoObj = NULL;
++    objIndex_t objIid;
++    char tmpHexStr[OPTION125_MAX_LEN] = {0};
++    int len = 0, dataLen = 0, lenOui = 0, lenSn = 0, lenProduct = 0, lenFWVersion = 0;
++    char ouiHexStr[256] = {0};
++    char snHexStr[256] = {0};
++    char productHexStr[256] = {0};
++    char fwVersionHexStr[256] = {0};
++
++    IID_INIT(objIid);
++    if(zcfgFeObjStructGetWithoutUpdate(RDM_OID_DEV_INFO,&objIid,(void **)&devInfoObj) == ZCFG_SUCCESS){
++        lenOui = strlen(devInfoObj->ManufacturerOUI);
++        lenSn = strlen(devInfoObj->SerialNumber);
++        lenProduct = strlen(devInfoObj->ProductClass);
++        lenFWVersion = strlen(devInfoObj->SoftwareVersion);
++
++        charStrToHexStr(devInfoObj->ManufacturerOUI,ouiHexStr, sizeof(ouiHexStr));
++        charStrToHexStr(devInfoObj->SerialNumber,snHexStr, sizeof(snHexStr));
++        charStrToHexStr(devInfoObj->ProductClass,productHexStr, sizeof(productHexStr));
++        charStrToHexStr(devInfoObj->SoftwareVersion,fwVersionHexStr, sizeof(fwVersionHexStr));
++
++        /* entprise(4 bytes) + dataLen(1 byte) + code1(1 byte) + len1(1 byte) + oui(string) + code2 + len2 + sn(string) + code3 + len3 + product(string) + code7 + len7 + fw version(string)*/
++        len = 4 + 1 + 1 + 1 + lenOui + 1 + 1 + lenSn + 1 + 1 + lenProduct + 1 + 1 + lenFWVersion;
++        /* -entiprise(4 bytes) - dataLen(1 byte)*/
++        dataLen = len - 4 - 1;
++
++        /* Follow GUI: option125Value = 125 + len + entNum + dataLen + codeOui + lenOui + oui + codeSn + lenSn + sn + codeProduct + lenProduct + product + codeFWVersion + lenFWVersion + fw version(string)*/
++        snprintf(tmpHexStr, sizeof(tmpHexStr), "%02x%02x%08x%02x%02x%02x%s%02x%02x%s%02x%02x%s%02x%02x%s", 125, (char)(len), 3561, (char)(dataLen), 1, (char)(lenOui), ouiHexStr, 2, (char)(lenSn), snHexStr, 3, (char)(lenProduct), productHexStr, 7, (char)(lenFWVersion), fwVersionHexStr); // casting char to avoid compiler warning
++
++        strncpy(opt125Value, tmpHexStr, opt125Len);
++        zcfgFeObjStructFree(devInfoObj);
++    }
+ }
+ 
+ int read_config_options(const char* intfName, int IsVlanHuntEnable)
+@@ -333,6 +368,7 @@ int read_config_options(const char* intf
+ 	zcfgRet_t ret = ZCFG_SUCCESS;
+ 	char hexOpt[256];
+     int idx=-1;
++    char opt125Value[256] = {0};
+ #ifdef CONFIG_ZYXEL_WAN_OPTION_12
+ 	rdm_SystemInfo_t *sysInfoObj = NULL;
+ 	objIndex_t sysIndex;
+@@ -430,7 +466,12 @@ int read_config_options(const char* intf
+ 
+ 	while((ret = zcfgFeSubInStructGetNext(RDM_OID_DHCPV4_SENT_OPT, &dhcpIid, &optIid, (void **)&sentOptObj)) == ZCFG_SUCCESS){
+ 		if(sentOptObj->Enable){
+-			hexStringToOption(sentOptObj->Value, hexOpt);
++            if(sentOptObj->Tag == 125 && !strcmp(sentOptObj->Value, DHCP_OPTION_125_VALUE_STYLE_FIRMWARE_VERSION)){
++                getDhcpOpt125Val(opt125Value, sizeof(opt125Value));
++                hexStringToOption(opt125Value, hexOpt);
++            }else{
++                hexStringToOption(sentOptObj->Value, hexOpt);
++            }
+ 			add_option_string(sent_config_options, (unsigned char *)hexOpt);
+ 			optLen += hexOpt[1] + 2;
+ 		}

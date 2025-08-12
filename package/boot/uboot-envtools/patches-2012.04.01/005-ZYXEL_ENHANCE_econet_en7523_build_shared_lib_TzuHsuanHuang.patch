@@ -1,0 +1,35 @@
+Index: uboot-envtools-2012.04.01/Makefile
+===================================================================
+--- uboot-envtools-2012.04.01.orig/Makefile
++++ uboot-envtools-2012.04.01/Makefile
+@@ -29,7 +29,8 @@ CPPFLAGS := -Wall $(CFLAGS)
+ all: fw_printenv
+ 
+ fw_printenv: $(SRCS) $(HEADERS)
+-	$(CC) $(CPPFLAGS) $(SRCS) -o fw_printenv
++	$(CC) $(CPPFLAGS) $(SRCS) $(TARGET_CFLAGS) -o fw_printenv
++
+ 
+ clean:
+ 	rm -f fw_printenv
+Index: uboot-envtools-2012.04.01/fw_env.c
+===================================================================
+--- uboot-envtools-2012.04.01.orig/fw_env.c
++++ uboot-envtools-2012.04.01/fw_env.c
+@@ -35,6 +35,7 @@
+ #include <sys/stat.h>
+ #include <unistd.h>
+ #include <zlib.h>
++#include <stdint.h>
+ 
+ #ifdef MTD_OLD
+ # include <stdint.h>
+@@ -392,7 +393,7 @@ int fw_env_write(char *name, char *value
+ 	 * Delete any existing definition
+ 	 */
+ 	if (oldval) {
+-#ifndef CONFIG_ENV_OVERWRITE
++#if 0
+ 		/*
+ 		 * Ethernet Address and serial# can be set only once
+ 		 */

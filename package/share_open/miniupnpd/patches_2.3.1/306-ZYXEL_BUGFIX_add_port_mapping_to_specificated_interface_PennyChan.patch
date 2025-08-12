@@ -1,0 +1,44 @@
+Index: miniupnpd-2.3.1/Makefile.linux
+===================================================================
+--- miniupnpd-2.3.1.orig/Makefile.linux
++++ miniupnpd-2.3.1/Makefile.linux
+@@ -181,7 +181,7 @@ testasyncsendto:	testasyncsendto.o async
+ 	getroute.o
+ 
+ testportinuse:	testportinuse.o portinuse.o getifaddr.o \
+-	iptcrdr.o
++	iptcrdr.o upnpglobalvars.o
+ 
+ testminissdp:	testminissdp.o minissdp.o upnputils.o upnpglobalvars.o \
+ 	asyncsendto.o getroute.o
+Index: miniupnpd-2.3.1/netfilter/iptcrdr.c
+===================================================================
+--- miniupnpd-2.3.1.orig/netfilter/iptcrdr.c
++++ miniupnpd-2.3.1/netfilter/iptcrdr.c
+@@ -21,6 +21,7 @@
+ #include <linux/version.h>
+ 
+ #include "config.h"
++#include "zos_api.h"
+ 
+ #ifdef IPTABLES_143
+ /* IPTABLES API version >= 1.4.3 */
+@@ -1211,6 +1212,7 @@ addnatrule(int proto, unsigned short epo
+ 	struct ipt_entry * tmp;
+ 	struct ipt_entry_match *match = NULL;
+ 	struct ipt_entry_target *target = NULL;
++	unsigned char intf_mask = 0xff;
+ 
+ 	e = calloc(1, sizeof(struct ipt_entry));
+ 	if(!e) {
+@@ -1256,6 +1258,10 @@ addnatrule(int proto, unsigned short epo
+ 		e->ip.smsk.s_addr = INADDR_NONE;
+ 	}
+ 
++	/* -i interface */
++	ZOS_STRNCPY(e->ip.iniface , ext_if_name, IFNAMSIZ);
++	memcpy(e->ip.iniface_mask, &intf_mask, strlen(ext_if_name));
++
+ 	r = iptc_init_verify_and_append("nat", miniupnpd_nat_chain, e, "addnatrule");
+ 	free(target);
+ 	free(match);

@@ -1,0 +1,79 @@
+Index: dnsmasq-2.85/src/dhcp.c
+===================================================================
+--- dnsmasq-2.85.orig/src/dhcp.c
++++ dnsmasq-2.85/src/dhcp.c
+@@ -882,8 +882,10 @@ dhcp_read_ethers (void)
+   addr.s_addr = 0;              /* eliminate warning */
+ 
+   if (!f) {
++#ifndef ABPY_CUSTOMIZATION
+     my_syslog (MS_DHCP | LOG_ERR, _("failed to read %s: %s"), ETHERSFILE,
+                strerror (errno));
++#endif
+     return;
+   }
+ 
+Index: dnsmasq-2.85/src/extern.c
+===================================================================
+--- dnsmasq-2.85.orig/src/extern.c
++++ dnsmasq-2.85/src/extern.c
+@@ -24,6 +24,7 @@ int chkClose(int fd, const char *func, c
+ #include "zcfg_common.h"
+ #include "zcfg_debug.h"
+ #include "zcfg_msg.h"
++#include "zos_api.h"
+ 
+ int checkSocketAlive(int sock)
+ {
+@@ -317,7 +318,7 @@ void sendLeaseMessageToESMD(int action,
+ {
+   zcfgRet_t ret = 0;
+   char buf[2048] = { 0 }, *bufPtr, tmp[256] = {
+-  0}, *tmpPtr;
++  0}, *tmpPtr = NULL, tmpBuf[2048] = { 0 };
+   char *actionStr = NULL;
+   int i;
+   my_syslog(MS_DHCP | LOG_INFO, "%s ", __func__);
+@@ -325,9 +326,6 @@ void sendLeaseMessageToESMD(int action,
+   if (lease <= 0)
+     return;
+ 
+-  bufPtr = buf;
+-  bufPtr += sprintf(bufPtr, "{");
+-
+   switch (action) {
+   case ACTION_ADD:
+     actionStr = "add";
+@@ -340,6 +338,20 @@ void sendLeaseMessageToESMD(int action,
+     actionStr = "up";
+     break;
+   }
++
++#ifdef ABPY_CUSTOMIZATION
++  // dnsmasq-dhcp: ip lease: xxx.xxx.xxx.x given to mac: xxxxxxxxxxx with hostname: xxxxxxxx Lease time of xxxxxx
++  bufPtr = tmpBuf;
++  ZOS_SNPRINTF(bufPtr, sizeof(tmpBuf), "ip lease:%s, given to MAC:%s, with hostname:%s, Lease time:%lu\0",
++                                       inet_ntop(AF_INET, &lease->addr, tmp, ADDRSTRLEN),
++                                       print_mac(tmp, lease->hwaddr, lease->hwaddr_len),
++                                       lease->hostname ? lease->hostname : "*",
++                                       lease->expires);
++#endif
++
++  bufPtr = buf;
++  bufPtr += sprintf(bufPtr, "{");
++
+   if (actionStr)
+     bufPtr += sprintf(bufPtr, "\"ac\":\"%s\",", actionStr);
+ 
+@@ -403,7 +415,11 @@ void sendLeaseMessageToESMD(int action,
+ 
+   bufPtr = '\0';
+ 
++#ifdef ABPY_CUSTOMIZATION
++  my_syslog(MS_DHCP | LOG_DEBUG, "%s", tmpBuf);
++#else
+   my_syslog(MS_DHCP | LOG_DEBUG, "%s send to esmd buf = %s", __func__, buf);
++#endif
+   ret = dnsmasq_msg_send(ZCFG_MSG_DHCPD_OPTION, strlen(buf), buf, NULL);
+   if (ret != ZCFG_SUCCESS || ret != ZCFG_SUCCESS_AND_NO_REPLY)
+     my_syslog(MS_DHCP | LOG_DEBUG, "%s esmd ret=%d", __func__, ret);

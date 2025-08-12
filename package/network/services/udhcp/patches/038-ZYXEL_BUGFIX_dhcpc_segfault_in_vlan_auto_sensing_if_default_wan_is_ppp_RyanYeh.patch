@@ -1,0 +1,34 @@
+Index: udhcp-0.9.8/options.c
+===================================================================
+--- udhcp-0.9.8.orig/options.c
++++ udhcp-0.9.8/options.c
+@@ -355,8 +355,10 @@ int read_config_options(const char* intf
+ 		free(ipIface);
+ 	}
+ 
+-	if (strlen(ipIntf) == 0)//can't find corresponding ip interface
+-		return 0;
++    if (strlen(ipIntf) == 0) {//can't find corresponding ip interface
++        sent_config_options[0] = DHCP_END;
++        return 0;
++    }
+ 
+ 	IID_INIT(dhcpIid);
+ 
+@@ -371,12 +373,10 @@ int read_config_options(const char* intf
+ 			free(dhcpcObj);
+ 	}
+ 
+-	if (found == 0){
+-		if(IsVlanHuntEnable){
+-			sent_config_options[0] = DHCP_END;
+-		}
+-		return 0;
+-	}
++    if (found == 0) {
++        sent_config_options[0] = DHCP_END;
++        return 0;
++    }
+ 
+ 	IID_INIT(optIid);
+ 

@@ -1,0 +1,22 @@
+Index: openssl-3.1.2/crypto/modes/gcm128.c
+===================================================================
+--- openssl-3.1.2.orig/crypto/modes/gcm128.c
++++ openssl-3.1.2/crypto/modes/gcm128.c
+@@ -233,7 +233,7 @@ static void gcm_gmult_4bit(u64 Xi[2], co
+ # endif
+ 
+ # if !defined(GHASH_ASM)
+-#  if !defined(OPENSSL_SMALL_FOOTPRINT)
++//#  if !defined(OPENSSL_SMALL_FOOTPRINT)
+ /*
+  * Streamed gcm_mult_4bit, see CRYPTO_gcm128_[en|de]crypt for
+  * details... Compiler-generated code doesn't seem to give any
+@@ -313,7 +313,7 @@ static void gcm_ghash_4bit(u64 Xi[2], co
+         }
+     } while (inp += 16, len -= 16);
+ }
+-#  endif
++//#  endif
+ # else
+ void gcm_gmult_4bit(u64 Xi[2], const u128 Htable[16]);
+ void gcm_ghash_4bit(u64 Xi[2], const u128 Htable[16], const u8 *inp,

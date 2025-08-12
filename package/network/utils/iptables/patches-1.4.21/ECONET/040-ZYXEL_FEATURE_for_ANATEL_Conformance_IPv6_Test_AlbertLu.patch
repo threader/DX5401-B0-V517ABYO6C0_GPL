@@ -1,0 +1,27 @@
+Index: iptables-1.4.21/extensions/libip6t_REJECT.c
+===================================================================
+--- iptables-1.4.21.orig/extensions/libip6t_REJECT.c	2022-03-02 02:12:33.812886528 +0000
++++ iptables-1.4.21/extensions/libip6t_REJECT.c	2022-03-02 02:13:23.661813115 +0000
+@@ -34,6 +34,9 @@
+ 		IP6T_ICMP6_ADDR_UNREACH, "ICMPv6 address unreachable"},
+ 	{"icmp6-port-unreachable", "port-unreach",
+ 		IP6T_ICMP6_PORT_UNREACH, "ICMPv6 port unreachable"},
++/* __ZyXEL__, Albert, 20170213, for ANATEL Conformance IPv6 Test  */
++	{"icmp6-reject-route", "reject-route",
++		IP6T_ICMP6_REJECT_ROUTE, "ICMPv6 reject route"},
+ 	{"tcp-reset", "tcp-reset",
+ 		IP6T_TCP_RESET, "TCP RST packet"},
+ 	{"icmp6-policy-fail", "policy-fail",
+Index: iptables-1.4.21/include/linux/netfilter_ipv6/ip6t_REJECT.h
+===================================================================
+--- iptables-1.4.21.orig/include/linux/netfilter_ipv6/ip6t_REJECT.h	2022-03-02 02:12:33.812886528 +0000
++++ iptables-1.4.21/include/linux/netfilter_ipv6/ip6t_REJECT.h	2022-03-02 02:12:45.358259185 +0000
+@@ -9,6 +9,8 @@
+ 	IP6T_ICMP6_NOT_NEIGHBOUR,
+ 	IP6T_ICMP6_ADDR_UNREACH,
+ 	IP6T_ICMP6_PORT_UNREACH,
++/* __ZyXEL__, Albert, 20170213, for ANATEL Conformance IPv6 Test  */
++	IP6T_ICMP6_REJECT_ROUTE,
+ 	IP6T_ICMP6_ECHOREPLY,
+ 	IP6T_TCP_RESET,
+ 	IP6T_ICMP6_POLICY_FAIL

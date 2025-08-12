@@ -1,0 +1,26 @@
+diff --git a/svr-main.c b/svr-main.c
+index 440f4ab..59c637d 100644
+--- a/svr-main.c
++++ b/svr-main.c
+@@ -53,6 +53,21 @@ int main(int argc, char ** argv)
+ #if !DROPBEAR_MULTI
+ 	const char* multipath = NULL;
+ #endif
++	FILE *fp = NULL;
++
++	if ((fp = fopen("/data/dropbear/dropbear_dss_host_key", "r")) == NULL)
++	{
++		system("mkdir /data/dropbear");
++		system("dropbearkey -t dss -f /data/dropbear/dropbear_dss_host_key");
++	}
++	else fclose(fp);
++	if ((fp = fopen("/data/dropbear/dropbear_rsa_host_key", "r")) == NULL)
++	{
++		system("dropbearkey -s 2064 -t rsa -f /data/dropbear/dropbear_rsa_host_key");
++	}
++	else fclose(fp);
++	system("chmod 500 /data/dropbear/dropbear_dss_host_key");
++	system("chmod 500 /data/dropbear/dropbear_rsa_host_key");
+ 
+ 	_dropbear_exit = svr_dropbear_exit;
+ 	_dropbear_log = svr_dropbear_log;

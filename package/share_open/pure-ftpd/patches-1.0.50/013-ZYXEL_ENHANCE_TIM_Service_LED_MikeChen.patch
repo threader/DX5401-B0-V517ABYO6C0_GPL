@@ -1,0 +1,26 @@
+diff --git a/src/ftpd.c b/src/ftpd.c
+index 2fefab7..74b703b 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -316,6 +316,11 @@ void _EXIT(const int status)
+ #ifdef FTPWHO
+     ftpwho_exit();
+ #endif
++
++#ifdef ABOG_CUSTOMIZATION
++	zyRemoveFile(getpid());
++#endif
++
+     _exit(status);
+ }
+ 
+@@ -2331,6 +2336,9 @@ void dopass(char *password)
+     }
+ #endif
+     loggedin = 1;
++#ifdef ABOG_CUSTOMIZATION
++    zyTouchFile(getpid(), hostip);
++#endif
+     if (getcwd(wd, sizeof wd - (size_t) 1U) == NULL) {
+         wd[0] = '/';
+         wd[1] = 0;

@@ -1,0 +1,45 @@
+Index: busybox-1_20_1/networking/wget.c
+===================================================================
+--- busybox-1_20_1.orig/networking/wget.c
++++ busybox-1_20_1/networking/wget.c
+@@ -730,7 +730,7 @@ void execute_speedtest(char *s, char *ho
+ 		}
+ 		ZOS_FCLOSE(fp);
+ 	}
+-	
++#if !defined(ZYXEL_DIAGNOSTIC_SPEEDTEST_1_7_16)
+ 	//Ralph 20190402: Econet suggest run 4 sessions for downloading to effective use of bandwidth.
+ 	for(i = 0; i < 1; i++)
+ 	{
+@@ -776,7 +776,31 @@ void execute_speedtest(char *s, char *ho
+ 			ZOS_FCLOSE(fp);
+ 		}
+ 	}
++#else
++    /* Set host */
++    memset(str, 0, sizeof(str));
++    ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"host=%s\" > /proc/tc3162/speed_test", f_ip);
++    ZOS_PK_M("sysCmd= %s\n",str);
++    ZOS_SYSTEM_S(str);
++    memset(str, 0, sizeof(str));
++    ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"action=GET /%s %s %s\" > /proc/tc3162/speed_test", target_path, f_ip, f_port);
++    ZOS_PK_M("sysCmd= %s\n", str);
++    ZOS_SYSTEM_S(str);
+ 
++    //When set one by one session, it should first set ROMTime.
++    ZOS_SYSTEM_S("dmesg | tail -n 1 > /var/output");
++    fp = ZOS_FOPEN("/var/output", "r");
++    if (fp != NULL) {
++        while (fgets(str, sizeof(str), fp) != NULL) {
++            if (strstr(str, "speed_test_set_action:") != NULL) {
++                // set ROMTime
++                getDateTime(ROMTime);
++                ZOS_PK_M("[%s][%d] speed_test started\n",__FUNCTION__,__LINE__);
++            }
++        }
++        ZOS_FCLOSE(fp);
++    }
++#endif
+ 
+ 	if(f_url)
+ 		free(f_url);

@@ -1,0 +1,36 @@
+Index: busybox-1_20_1/networking/wget.c
+===================================================================
+--- busybox-1_20_1.orig/networking/wget.c
++++ busybox-1_20_1/networking/wget.c
+@@ -134,6 +134,7 @@ static char BOMTime[64] = DEFAULT_DATETI
+ static char EOMTime[64] = DEFAULT_DATETIME;
+ static char TCPOpenRequestTime[64] = DEFAULT_DATETIME;
+ static char TCPOpenResponseTime[64] = DEFAULT_DATETIME;
++static char downloadSpeedMbps[16] = {0};
+ //static char DownloadURL[260] = {0};
+ static unsigned long TotalBytesReceived = 0;
+ static unsigned long TotalBytesSent = 0;
+@@ -279,6 +280,7 @@ static void outputDiagDlData(void)
+ 	sprintf(totalByteSent, "%u", TotalBytesSent);
+ 	json_object_object_add(diag_result, "TotalBytesSent", json_object_new_string(totalByteSent));
+ 
++    json_object_object_add(diag_result, "X_ZYXEL_DownloadSpeed", json_object_new_string(downloadSpeedMbps));
+ #ifdef ZYXEL_DL_DIAG_CALCULATION
+ 	json_object_object_add(diag_result, "X_ZYXEL_Latency", json_object_new_string(Latency));
+ 	sprintf(tmpBuf, "%lu", EOMTimeMs - BOMTimeMs);
+@@ -921,6 +923,7 @@ void execute_speedtest(char *s, char *ho
+ 	        //ZOS_PK_M("%s: diff_s=%u, diff_us=%06u\n",__FUNCTION__, diff_s, diff_us);
+ 	    }
+ 	    calculate_EOMTime_speedtest(EOMTime,diff_s, diff_us);
++        ZOS_SNPRINTF(downloadSpeedMbps, sizeof(downloadSpeedMbps)-1, "%.3f", (double)((http_average_rate*8)/1024));
+ 	}
+ #else
+     /* duration set to 30s, just for wait speedtest result. */
+@@ -982,6 +985,7 @@ void execute_speedtest(char *s, char *ho
+         }
+ 		ZOS_PK_M("%s: diff_s=%u, diff_us=%06u\n",__FUNCTION__, diff_s, diff_us);
+ 		calculate_EOMTime_speedtest(EOMTime,diff_s, diff_us);
++        ZOS_SNPRINTF(downloadSpeedMbps, sizeof(downloadSpeedMbps)-1, "%.3f", (double)((speed_average_total*8)/1024));
+ #ifdef ZYXEL_DL_DIAG_CALCULATION
+    		timeinterval= diff_s*1000000 + diff_us;
+ #endif

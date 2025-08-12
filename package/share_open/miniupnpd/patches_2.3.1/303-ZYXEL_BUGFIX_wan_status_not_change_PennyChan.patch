@@ -1,0 +1,18 @@
+Index: miniupnpd-2.3.1/getifaddr.c
+===================================================================
+--- miniupnpd-2.3.1.orig/getifaddr.c
++++ miniupnpd-2.3.1/getifaddr.c
+@@ -147,8 +147,12 @@ getifaddr(const char * ifname, char * bu
+ 		}
+ 		if(addr) *addr = ((struct sockaddr_in *)candidate->ifa_addr)->sin_addr;
+ 		if(mask) *mask = ((struct sockaddr_in *)candidate->ifa_netmask)->sin_addr;
++		freeifaddrs(ifap);
++	}
++	else {
++		return -1;
++		freeifaddrs(ifap);
+ 	}
+-	freeifaddrs(ifap);
+ #endif
+ 	return 0;
+ }

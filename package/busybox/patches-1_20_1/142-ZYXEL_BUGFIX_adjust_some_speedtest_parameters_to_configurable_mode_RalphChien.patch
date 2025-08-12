@@ -1,0 +1,25 @@
+Index: busybox-1_20_1/networking/wget.c
+===================================================================
+--- busybox-1_20_1.orig/networking/wget.c
++++ busybox-1_20_1/networking/wget.c
+@@ -680,14 +680,14 @@ void execute_speedtest(char *s, char *ho
+ #if defined(ZYXEL_DIAGNOSTIC_SPEEDTEST_1_7_16)
+ 	/* For speedtest_1_7_16 version */
+ 	/* Set Number of connections */
+-	ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"conns=8\" > /proc/tc3162/speed_test");
+-	ZOS_PK_M("sysCmd= %s\n",str);
+-	ZOS_SYSTEM_S(str);
++	// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"conns=8\" > /proc/tc3162/speed_test");
++	// ZOS_PK_M("sysCmd= %s\n",str);
++	// ZOS_SYSTEM_S(str);
+ 
+ 	/* Set speedcalway */
+-	ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"speedcalway=1 1 1\" > /proc/tc3162/speed_test");
+-	ZOS_PK_M("sysCmd= %s\n",str);
+-	ZOS_SYSTEM_S(str);
++	// ZOS_SNPRINTF(str, sizeof(str)-1, "echo \"speedcalway=1 1 1\" > /proc/tc3162/speed_test");
++	// ZOS_PK_M("sysCmd= %s\n",str);
++	// ZOS_SYSTEM_S(str);
+ #endif
+ 
+ 	/* Set destination IP */

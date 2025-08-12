@@ -1,0 +1,14 @@
+diff --git a/configure b/configure
+index cbdd595..8ea9328 100755
+--- a/configure
++++ b/configure
+@@ -3438,7 +3438,9 @@ $as_echo "$as_me: Setting $TESTFLAGS" >&6;}
+ else
+ 
+ 			CFLAGS="$OLDCFLAGS"
++            if [ ! -n "${CONFIG_EXTERNAL_TOOLCHAIN}" ]; then
+ 			TESTFLAGS="-fstack-protector --param=ssp-buffer-size=4"
++            fi
+ 			CFLAGS="$TESTFLAGS $CFLAGS"
+ 			cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+ /* end confdefs.h.  */

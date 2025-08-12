@@ -1,0 +1,13 @@
+Index: clinkc/include/cybergarage/http/chttp_cookie.h
+===================================================================
+--- clinkc.orig/include/cybergarage/http/chttp_cookie.h
++++ clinkc/include/cybergarage/http/chttp_cookie.h
+@@ -22,7 +22,7 @@
+ #define CG_HTTP_COOKIE "Cookie"
+ 
+ /*set-cookie set-cookie2*/
+-#define MAX_NUM_COOKIES		20
++#define MAX_NUM_COOKIES		100
+ #define SIZE_COOKIE			4096 /*RFC2965: at least 4096 bytes per cookie */
+ #define SIZE_COOKIE_NAME	64
+ #define SIZE_COOKIE_VALUE	512

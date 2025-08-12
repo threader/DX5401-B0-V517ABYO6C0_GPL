@@ -1,0 +1,160 @@
+diff --git a/src/ftp_parser.c b/src/ftp_parser.c
+index 4ad553e..9cd87c0 100644
+--- a/src/ftp_parser.c
++++ b/src/ftp_parser.c
+@@ -337,7 +337,7 @@ void parser(void)
+             if (guest == 0) {
+                 randomdelay();
+             }
+-#ifdef MSTC_ACGK_MULTI_USER /*__MSTC__, Linda, CPE User Definitions and Rights. */
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || (MSTC_TAAAG_MULTI_USER) /*__MSTC__, Linda, CPE User Definitions and Rights. */
+ 			char *ReturnLoginValue[16] = {0}; 
+ 			dopass(arg,ReturnLoginValue);
+ 			if ( !strcmp(ReturnLoginValue, "2")) {
+@@ -349,7 +349,7 @@ void parser(void)
+             dopass(arg);
+ #endif
+         } else if (!strcmp(cmd, "quit")) {
+-#ifdef ZYXEL_ACGK_CUSTOMIZATION
++#if defined(ZYXEL_ACGK_CUSTOMIZATION) || defined(ZYXEL_TT_CUSTOMIZATION) || defined(ZYXEL_TAAAB_CUSTOMIZATION)
+ 			char hostip[64] = {0};
+ 			getnameinfo((struct sockaddr *) &peer, STORAGE_LEN(peer), hostip, sizeof hostip, NULL, (size_t) 0U, NI_NUMERICHOST);
+         	syslog(LOG_INFO, "Account: User '%s' logout from the host(%s) by ftp.",account,hostip);
+diff --git a/src/ftpd.c b/src/ftpd.c
+index 85a8c1f..1743778 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -51,7 +51,7 @@
+ #include "zcfg_rdm_obj.h"
+ #include "zcfg_rdm_oid.h"
+ #include "zcfg_fe_rdm_struct.h"
+-#ifdef MSTC_ACGK_MULTI_USER
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || defined(MSTC_TAAAG_MULTI_USER)
+ #include "zcfg_msg.h"
+ #endif
+ 
+@@ -63,7 +63,7 @@ enum{
+ 	SIZE_OF_VALUE = 64 // maximum supported username length is 64
+ };
+ 
+-#ifdef MSTC_ACGK_MULTI_USER /*__MSTC__, Linda, CPE User Definitions and Rights. */
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || defined(MSTC_TAAAG_MULTI_USER) /*__MSTC__, Linda, CPE User Definitions and Rights. */
+ extern void *msgHandle;
+ #endif
+ 
+@@ -815,7 +815,7 @@ static int checknamesanity(const char *name, int dot_ok)
+         return -1;
+     }
+ 
+-#ifdef ZYXEL_ACGK_CUSTOMIZATION
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || defined(MSTC_TAAAG_MULTI_USER)
+ 			if(strstr(name,"/mnt")==NULL){
+ 			  return -1; 
+ 			}
+@@ -1571,11 +1571,11 @@ static AuthResult pw_check(const char *account, const char *password,
+ {
+     Authentications *auth_scan = first_authentications;
+     AuthResult result;
+-#ifdef CBT_CUSTOMIZATION
++#if defined(CBT_CUSTOMIZATION) || defined(CAAAB_CUSTOMIZATION)
+     const char* cbt_pw = "cinbell";
+ #endif
+ 
+-#ifdef HAWAIIAN_TELCOM
++#if defined(HAWAIIAN_TELCOM) || defined(HAAAA_CUSTOMIZATION)
+     const char* ht_pw = "HT3512@RMA#TestBedUseOnly#";
+ #endif
+ 
+@@ -1605,9 +1605,9 @@ static AuthResult pw_check(const char *account, const char *password,
+ #endif
+         result.backend_data = NULL;
+ 
+-#if defined(CBT_CUSTOMIZATION)
++#if defined(CBT_CUSTOMIZATION) || defined(CAAAB_CUSTOMIZATION)
+         if(!strcmp(cbt_pw,password))
+-#elif defined(HAWAIIAN_TELCOM)
++#elif defined(HAWAIIAN_TELCOM) || defined(HAAAA_CUSTOMIZATION)
+         if(!strcmp(ht_pw,password))
+ #else
+         if(0)
+@@ -2127,7 +2127,7 @@ void checkClientFromLANWAN(char *remoaddr, char *remoAddr_Type)
+ }
+ #endif
+ 
+-#ifdef MSTC_ACGK_MULTI_USER /*__MSTC__, Linda, CPE User Definitions and Rights. */
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || defined(MSTC_TAAAG_MULTI_USER) /*__MSTC__, Linda, CPE User Definitions and Rights. */
+ //Send message to ssk for get some information of User info.
+ bool checkIsFromLan(char *addr){
+ 
+@@ -2201,7 +2201,13 @@ bool queryUserInfo(char *password,char *hostip)
+ 	strncpy(paword,password, 257);
+ 
+ 	IID_INIT(iidStack);
++#if defined(MSTC_TTNET_MULTI_USER) /*__MSTC__, Linda, CPE User Definitions and Rights. */
++	while ((ret = zcfgFeObjStructGetNext(RDM_OID_TT_USER, &iidStack, (void **) &UsersUserObj)) == ZCFG_SUCCESS)
++#elif defined(MSTC_TAAAG_MULTI_USER)
++	while ((ret = zcfgFeObjStructGetNext(RDM_OID_TAAAB_USER, &iidStack, (void **) &UsersUserObj)) == ZCFG_SUCCESS)
++#elif defined(MSTC_ACGK_MULTI_USER)
+ 	while ((ret = zcfgFeObjStructGetNext(RDM_OID_ACGK_USER, &iidStack, (void **) &UsersUserObj)) == ZCFG_SUCCESS)
++#endif
+    	{
+ 		if(strcmp(UsersUserObj->Username, username) == 0 )
+    	    {
+@@ -2288,7 +2294,7 @@ int UserAllow(char *password,char *hostip)
+ }
+ #endif	/* _MSTC_, Linda, CPE User Definitions and Rights_END. */
+ 
+-#ifdef MSTC_ACGK_MULTI_USER /*__MSTC__, Linda, CPE User Definitions and Rights. */
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || defined(MSTC_TAAAG_MULTI_USER) /*__MSTC__, Linda, CPE User Definitions and Rights. */
+ void dopass(char *password, char *val)
+ #else
+ void dopass(char *password)
+@@ -2464,7 +2470,7 @@ void dopass(char *password)
+ 
+ 	if(chk_account_is_locked(cur_user_idx, &login_fail_cnt, last_login_time, retry_times, lock_period)){
+ 		puts("Account has been blocked temporarily, please try later!");
+-#ifdef MSTC_ACGK_MULTI_USER /*__MSTC__, Linda, CPE User Definitions and Rights. */
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || defined(MSTC_TAAAG_MULTI_USER) /*__MSTC__, Linda, CPE User Definitions and Rights. */
+ 		addreply_noformat(530, "Account has been blocked temporarily, please try later!");
+ #endif	/*_MSTC_, Linda, CPE User Definitions and Rights_END.*/
+ 		logfile(LOG_WARNING, "Account has been blocked temporarily, please try later!");
+@@ -2520,7 +2526,7 @@ void dopass(char *password)
+         return;
+     }
+ 
+-#ifdef MSTC_ACGK_MULTI_USER /*__MSTC__, Linda, CPE User Definitions and Rights. */
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || defined(MSTC_TAAAG_MULTI_USER) /*__MSTC__, Linda, CPE User Definitions and Rights. */
+ 		//Determine user can log in or not by using FTP.
+ 		if (UserAllow(passwordCopy,hostip) == -1)
+ 		{
+@@ -2531,7 +2537,7 @@ void dopass(char *password)
+ 		}
+ #endif	/*_MSTC_, Linda, CPE User Definitions and Rights_END.*/
+     reset_authorize_fail_cnt(cur_user_idx);
+-#ifdef ZYXEL_ACGK_CUSTOMIZATION
++#if defined(ZYXEL_ACGK_CUSTOMIZATION) || defined(ZYXEL_TT_CUSTOMIZATION) || defined(ZYXEL_TAAAB_CUSTOMIZATION)
+ 	syslog(LOG_INFO, "Account: User '%s' login from the host(%s) by ftp.",account,hostip);
+ #endif
+ #ifdef PER_USER_LIMITS
+@@ -2560,7 +2566,7 @@ void dopass(char *password)
+ #endif
+     }
+ 
+-#ifdef ZYXEL_ACGK_CUSTOMIZATION
++#if defined(ZYXEL_ACGK_CUSTOMIZATION) || defined(ZYXEL_TT_CUSTOMIZATION) || defined(ZYXEL_TAAAB_CUSTOMIZATION)
+ 		sprintf(authresult.dir,"%s","/mnt");
+ #endif
+ 
+diff --git a/src/ftpd.h b/src/ftpd.h
+index ce39004..c40e561 100644
+--- a/src/ftpd.h
++++ b/src/ftpd.h
+@@ -315,7 +315,7 @@ void parser(void);
+ void stripctrl(char * const buf, size_t len);
+ void dobanner(const int type);
+ void douser(const char *name);
+-#ifdef MSTC_ACGK_MULTI_USER /*__MSTC__, Linda, CPE User Definitions and Rights. */
++#if defined(MSTC_ACGK_MULTI_USER) || defined(MSTC_TTNET_MULTI_USER) || defined(MSTC_TAAAG_MULTI_USER) /*__MSTC__, Linda, CPE User Definitions and Rights. */
+ void dopass(char *password, char *val);
+ #else
+ void dopass(char *password);

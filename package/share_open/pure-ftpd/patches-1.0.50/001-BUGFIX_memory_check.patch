@@ -1,0 +1,83 @@
+diff --git a/src/ftpd.c b/src/ftpd.c
+index 53f4de4..8725464 100644
+--- a/src/ftpd.c
++++ b/src/ftpd.c
+@@ -47,6 +47,8 @@
+ # include <dmalloc.h>
+ #endif
+ 
++int free_memory_size;
++
+ void disablesignals(void)
+ {
+     sigset_t sigs;
+@@ -3914,6 +3916,26 @@ static int ulhandler_handle_commands(ULHandler * const ulhandler)
+     return 0;
+ }
+ 
++int get_free_memory(){
++	int size;
++	FILE *fp = NULL;
++	char *lst = calloc(128, sizeof(char));
++
++	fp = popen("cat /proc/meminfo", "r");
++	if(fp != NULL){
++		while((fgets(lst, 128, fp)) != NULL) {
++			if(strstr(lst, "MemFree:") != NULL){
++				sscanf(lst, "MemFree: %d", &size);
++				break;
++			}
++		}
++
++		pclose(fp);
++	}
++	free(lst);
++	return (size*1024);
++}
++
+ static int ul_handle_data(ULHandler * const ulhandler, off_t * const uploaded,
+                           const double ts_start)
+ {
+@@ -3952,6 +3974,13 @@ static int ul_handle_data(ULHandler * const ulhandler, off_t * const uploaded,
+         addreply_noformat(451, MSG_DATA_READ_FAILED);
+         return -1;
+     }
++    free_memory_size = free_memory_size - readnb;
++    if(free_memory_size < (2*1024*1024)){
++        free_memory_size = get_free_memory();
++        if(free_memory_size < (5*1024*1024)){
++            return -5;
++        }
++    }
+     if (ul_dowrite(ulhandler, ulhandler->buf, readnb, uploaded) != 0) {
+         addreply_noformat(452, MSG_WRITE_FAILED);
+         return -1;
+@@ -4007,6 +4036,7 @@ static int ul_send(ULHandler * const ulhandler)
+         error(451, "gettimeofday()");
+         return -1;
+     }
++    free_memory_size = get_free_memory();
+     for (;;) {
+         if (ulhandler->idletime >= INT_MAX / 1000) {
+             timeout = INT_MAX;
+@@ -4035,6 +4065,9 @@ static int ul_send(ULHandler * const ulhandler)
+                 return 0;
+             case 0:
+                 break;
++            case -5:
++                addreply_noformat(552, MSG_NO_DISK_SPACE);
++                return -5;
+             default:
+                 if (ret > 2) {
+                     abort();
+@@ -4306,7 +4339,9 @@ void dostor(char *name, const int append, const int autorename)
+     }
+     (void) close(f);
+     closedata();
+-
++    if(-5 == ret){
++        goto end;
++    }
+     /* Here ends the real upload code */
+ 
+ #ifdef SHOW_REAL_DISK_SPACE

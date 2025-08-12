@@ -1,0 +1,14 @@
+Index: ppp-2.4.3/pppd/main.c
+===================================================================
+--- ppp-2.4.3.orig/pppd/main.c
++++ ppp-2.4.3/pppd/main.c
+@@ -720,6 +720,9 @@ main(argc, argv)
+              case EXIT_PEER_AUTH_FAILED:
+              case EXIT_CNID_AUTH_FAILED:
+              case EXIT_AUTH_TOPEER_FAILED:   
++#if defined(ABUU_CUSTOMIZATION)
++             case EXIT_PEER_DEAD:
++#endif
+                 pppdMsgSend(ZCFG_MSG_PPP_AUTH_FAIL , ZCFG_EID_ESMD, 4, "auth");        
+                 break;
+              default:

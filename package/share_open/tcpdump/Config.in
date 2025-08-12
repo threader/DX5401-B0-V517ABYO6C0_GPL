@@ -1,0 +1,4 @@
+config tcpdump_releaseno
+	string
+	prompt "specify tcpdump release no" if PACKAGE_tcpdump
+	default "4.2.1"

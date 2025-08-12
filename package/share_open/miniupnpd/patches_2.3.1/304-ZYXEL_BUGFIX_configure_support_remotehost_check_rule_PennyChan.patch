@@ -1,0 +1,13 @@
+Index: miniupnpd-2.3.1/configure
+===================================================================
+--- miniupnpd-2.3.1.orig/configure
++++ miniupnpd-2.3.1/configure
+@@ -655,7 +655,7 @@ echo "Please edit config.h for more comp
+ 
+ # define SUPPORT_REMOTEHOST if the FW related code really supports setting
+ # a RemoteHost
+-if [ \( "$FW" = "netfilter" \) -o \( "$FW" = "pf" \) -o \( "$FW" = "ipfw" \) ] ; then
++if [ \( "$FW" = "iptables" \) -o \( "$FW" = "pf" \) -o \( "$FW" = "ipfw" \) ] ; then
+ 	echo "#define SUPPORT_REMOTEHOST" >> ${CONFIGFILE}
+ fi
+ 

@@ -1,0 +1,21 @@
+Index: clinkc/src/cybergarage/ssl/cssl.c
+===================================================================
+--- clinkc.orig/src/cybergarage/ssl/cssl.c
++++ clinkc/src/cybergarage/ssl/cssl.c
+@@ -284,10 +284,15 @@ BOOL cg_ssl_extra_san_verify(CgSocket *s
+ 	BOOL result = FALSE;
+ 	ctxdata = (Cgctx *)sock->ctxdata;
+   	cert = SSL_get_peer_certificate(sock->ssl);
+-	
++	if(cert == NULL)
++		return FALSE;
+ 
+     int extIndex = X509_get_ext_by_NID(cert, NID_subject_alt_name, -1);
+     X509_EXTENSION *ext = X509_get_ext(cert, extIndex);
++    if(ext == NULL){
++    	X509_free(cert);
++    	return FALSE;
++    }
+ 
+     BIO *bio = BIO_new(BIO_s_mem());
+     X509V3_EXT_print(bio, ext, X509_FLAG_COMPAT, 0);

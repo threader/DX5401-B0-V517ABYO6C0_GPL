@@ -1,0 +1,4 @@
+config ntfsprogs_releaseno
+	string
+	prompt "specify ntfsprogs release no" if PACKAGE_ntfs-3g
+	default "2021.8.22"

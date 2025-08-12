@@ -1,0 +1,13 @@
+Index: dnsmasq-2.85/src/forward.c
+===================================================================
+--- dnsmasq-2.85.orig/src/forward.c
++++ dnsmasq-2.85/src/forward.c
+@@ -1004,7 +1004,7 @@ reply_query (int fd, time_t now)
+ 
+   /* Note: if we send extra options in the EDNS0 header, we can't recreate
+      the query from the reply. */
+-  if ((RCODE (header) == REFUSED || RCODE (header) == SERVFAIL) &&
++  if ((RCODE (header) == REFUSED || RCODE (header) == NOTIMP || RCODE (header) == SERVFAIL) &&
+       forward->forwardall == 0 && !(forward->flags & FREC_HAS_EXTRADATA))
+     /* for broken servers, attempt to send to another one. */
+   {

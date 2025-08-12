@@ -1,0 +1,22 @@
+Source-Makefile: package/share_open/expat/Makefile
+Package: libexpat
+Version: 2.5.0-1
+Depends: +libc +USE_GLIBC:librt +USE_GLIBC:libpthread 
+Menu-Depends: 
+Provides: 
+Build-Types: host
+Section: libs
+Category: Libraries
+Title: An XML parsing library
+Maintainer: Felix Fietkau <nbd@openwrt.org>
+Source: expat-2.5.0.tar.xz
+Type: ipkg
+Description: A fast, non-validating, stream-oriented XML parsing library.
+https://libexpat.github.io/
+Felix Fietkau <nbd@openwrt.org>
+@@
+Config:
+source "package/share_open/expat/Config.in"
+@@
+
+

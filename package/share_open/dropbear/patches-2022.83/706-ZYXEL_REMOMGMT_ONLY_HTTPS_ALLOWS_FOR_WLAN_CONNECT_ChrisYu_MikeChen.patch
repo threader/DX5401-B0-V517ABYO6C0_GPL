@@ -1,0 +1,67 @@
+diff --git a/Makefile.in b/Makefile.in
+index 8735ab4..3bc922b 100644
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -130,6 +130,10 @@ ifeq ($(CONFIG_ZYXEL_REMOTE_ACCESS_PRIVILEGE),y)
+ 	CFLAGS += -DZYXEL_REMOTE_ACCESS_PRIVILEGE
+ endif
+ 
++ifeq ($(CONFIG_ZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT),y)
++	CFLAGS += -DZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT
++endif
++
+ # these are exported so that libtomcrypt's makefile will use them
+ export CC
+ export CFLAGS
+diff --git a/svr-auth.c b/svr-auth.c
+index 1b2a547..dbc1015 100644
+--- a/svr-auth.c
++++ b/svr-auth.c
+@@ -322,6 +322,31 @@ int checkCidrBlock(char *spAddr, char *spSubNetMask, char *hostIp){
+ 	}
+ }
+ 
++#ifdef ZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT
++int ipComeFromWiFi(char *remoteIP)
++{
++	char cmd[256] = {0};
++	FILE *fp = NULL;
++	char *lst = calloc(16, sizeof(char));
++	int ret;
++
++	sprintf(cmd, "/tmp/searchIPFromWiFi.sh  %s\n", remoteIP);
++	system(cmd);
++
++	fp = fopen("/tmp/result", "r");
++	if(fp != NULL){
++		while((fgets(lst, 16, fp)) != NULL) {
++			sscanf(lst, "%d", &ret);
++		}
++
++		fclose(fp);
++	}
++	free(lst);
++
++	return ret;
++}
++#endif //ZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT
++
+ #ifdef HAVE_GETGROUPLIST
+ /* returns DROPBEAR_SUCCESS or DROPBEAR_FAILURE */
+ static int check_group_membership(gid_t check_gid, const char* username, gid_t user_gid) {
+@@ -458,6 +483,15 @@ static int checkusername(const char *username, unsigned int userlen) {
+ 			}
+ 			free(logGpObj);
+ 		}
++#ifdef ZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT
++
++		if (ipComeFromWiFi(remoAddr) == 1){ // Check WLAN
++			syslog(LOG_INFO, "SSH permission denied with WLAN connection.");
++			TRACE(("SSH permission denied with WLAN connection."));
++			return DROPBEAR_FAILURE;
++		}
++		
++#endif //ZYXEL_REMOMGMT_ONLY_HTTPS_ALLOWS_FOR_WLAN_CONNECT
+ 
+ #ifdef ZYXEL_REMOTE_ACCESS_PRIVILEGE
+ 

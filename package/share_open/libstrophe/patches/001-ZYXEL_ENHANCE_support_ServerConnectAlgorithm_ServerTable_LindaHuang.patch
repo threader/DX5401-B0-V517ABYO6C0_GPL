@@ -1,0 +1,95 @@
+Index: libstrophe-0.12.2/src/common.h
+===================================================================
+--- libstrophe-0.12.2.orig/src/common.h
++++ libstrophe-0.12.2/src/common.h
+@@ -18,7 +18,7 @@
+ 
+ #include <stdio.h>
+ #include <stdarg.h>
+-
++#include <time.h>
+ #include "strophe.h"
+ #include "ostypes.h"
+ #include "sock.h"
+@@ -61,6 +61,22 @@ struct _xmpp_handlist_t {
+ };
+ 
+ /** run-time context **/
++#if 1//ZYXEL
++typedef struct XMPPC_DATA
++{
++    char jabberID[1024];
++    char password[256];
++    char serverAddress[256];
++    int serverPort;
++    uint8_t enableTLS;
++    int64_t keepAlive;
++    void *conn;
++    void *context;
++    int isDisconnected;
++    time_t backoffTime;
++    char ServerConnectAlgorithm[17];
++} XMPPC_DATA, *PXMPPC_DATA;
++#endif
+ 
+ typedef enum {
+     XMPP_LOOP_NOTSTARTED,
+Index: libstrophe-0.12.2/src/conn.c
+===================================================================
+--- libstrophe-0.12.2.orig/src/conn.c
++++ libstrophe-0.12.2/src/conn.c
+@@ -730,6 +730,10 @@ int xmpp_connect_client(xmpp_conn_t *con
+         return XMPP_EINVOP;
+     }
+
++#if 1//ZYXEL
++    PXMPPC_DATA xmppcData = (PXMPPC_DATA) userdata;
++#endif
++
+     domain = xmpp_jid_domain(conn->ctx, conn->jid);
+     if (!domain)
+         return XMPP_EMEM;
+@@ -742,6 +746,11 @@ int xmpp_connect_client(xmpp_conn_t *con
+         conn->sm_state->ctx = conn->ctx;
+     }
+ 
++#if 1//ZYXEL
++    if(strcmp(xmppcData->ServerConnectAlgorithm, "DNS-SRV")==0){
++        strophe_info(conn->ctx, "xmpp", "[%s](%d) ServerConnectAlgorithm = %s\n",__func__,__LINE__,xmppcData->ServerConnectAlgorithm);
++#endif
++
+     if (altdomain != NULL) {
+         strophe_debug(conn->ctx, "xmpp", "Connecting via altdomain.");
+         host = altdomain;
+@@ -754,15 +763,30 @@ int xmpp_connect_client(xmpp_conn_t *con
+         found = resolver_srv_lookup(conn->ctx, "xmpp-client", "tcp", domain,
+                                     &srv_rr_list);
+     }
+-
++#if 1//ZYXEL
++    }
++#endif
++#if 1//ZYXEL
++    else if(strcmp(xmppcData->ServerConnectAlgorithm, "DNS")==0) {
++        strophe_info(conn->ctx, "xmpp", "[%s](%d) ServerConnectAlgorithm = %s\n",__func__,__LINE__,xmppcData->ServerConnectAlgorithm);
++#else
+     if (XMPP_DOMAIN_NOT_FOUND == found) {
+         strophe_debug(conn->ctx, "xmpp",
+                       "SRV lookup failed, "
+                       "connecting via domain.");
++#endif
+         host = domain;
+         port = altport ? altport : _conn_default_port(conn, XMPP_CLIENT);
+         found = XMPP_DOMAIN_ALTDOMAIN;
+     }
++#if 1//ZYXEL
++    else if(strcmp(xmppcData->ServerConnectAlgorithm, "ServerTable")==0) {
++        strophe_info(conn->ctx, "xmpp", "[%s](%d) ServerConnectAlgorithm = %s\n",__func__,__LINE__,xmppcData->ServerConnectAlgorithm);
++        host = xmppcData->serverAddress;
++        port = altport ? altport : _conn_default_port(conn, XMPP_CLIENT);
++        found = XMPP_DOMAIN_ALTDOMAIN;
++    }
++#endif
+ 
+     rr = srv_rr_list;
+     do {

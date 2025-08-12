@@ -1,0 +1,16 @@
+Index: libstrophe-0.12.2/src/auth.c
+===================================================================
+--- libstrophe-0.12.2.orig/src/auth.c	2022-08-05 18:59:24.000000000 +0800
++++ libstrophe-0.12.2/src/auth.c	2023-08-10 11:10:29.244929638 +0800
+@@ -262,7 +262,10 @@
+             }
+         }
+     }
+-
++    else{
++		strophe_debug(conn->ctx, "auth", "child is NULL, set default to SHA1");
++		conn->sasl_support |= SASL_MASK_SCRAMSHA1;
++    }
+     /* Disable PLAIN when other secure mechanisms are supported */
+     if (conn->sasl_support & ~(SASL_MASK_PLAIN | SASL_MASK_ANONYMOUS))
+         conn->sasl_support &= ~SASL_MASK_PLAIN;
